@@ -26,6 +26,7 @@
 #include "launcher.h"
 #include "online.h"
 #include "own_shaders.h"
+#include "pad_setup.h"
 #include "settings.h"
 #ifdef LAUNCHER_UPDATE_REPO
 #include "update.h"
@@ -503,6 +504,19 @@ private:
     Uint64 test_back_since_ = 0;      // when the tested gamepad's B went down (held a second: the test stops)
     bool test_shown_ = false;         // the Controllers page drew the test in the last frame
     void pad_test_frame();
+    // "Set up buttons": a controller's directions and buttons pressed one by one (pad_setup.h), kept for every game
+    recomp::PadCapture pad_setup_;
+    bool pad_setup_on_ = false;
+    bool pad_setup_shown_ = false;    // the Controllers page drew the setup in the last frame
+    Uint64 pad_setup_since_ = 0;      // when the step began (ten seconds with nothing pressed skips it)
+    std::string pad_setup_note_;      // what the last setup did, shown by its row
+    SDL_JoystickID pad_setup_note_pad_ = 0;
+    std::map<std::string, std::string> pad_defaults_;  // a controller's mapping as it was before a setup (by GUID), to go back to
+    void begin_pad_setup(SDL_JoystickID id);
+    void end_pad_setup(bool save);
+    void reset_pad_setup(SDL_JoystickID id);
+    bool pad_setup_event(const SDL_Event& event);
+    bool has_saved_pad_mapping(SDL_JoystickID id) const;
     recomp::PadChoices pad_choices_;  // which gamepad is which player's ([controllers]: every game's settings.ini)
     void choose_pad_player(const std::string& identity, int player);
     recomp::Bindings bindings_{};  // (a collection's are every game's)

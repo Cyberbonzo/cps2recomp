@@ -839,7 +839,7 @@ bool App::any_running() const {
 }
 
 bool App::navigation_paused() const {
-    if (capture_action_ >= 0 || nav_hold_) {
+    if (capture_action_ >= 0 || nav_hold_ || pad_setup_on_) {
         return true;
     }
     if (collection_) {
@@ -1976,6 +1976,9 @@ bool App::consume(const SDL_Event& event) {
     if (capture_action_ >= 0 && capture(event)) {
         return true;
     }
+    if (pad_setup_on_ && pad_setup_event(event)) {
+        return true;
+    }
     if (event.type == SDL_EVENT_JOYSTICK_ADDED) {
         recomp::MapUnknownJoystick(event.jdevice.which);  // (the Controllers page lists the gamepads each frame)
     }
@@ -2191,6 +2194,131 @@ void App::pad_test_frame() {
         ui::request_frames(2);  // (the hold is timed while frames are drawn)
     }
     test_shown_ = false;
+    if (pad_setup_on_) {
+        // (it ends when the page is no longer shown or the controller goes; ten seconds with nothing pressed skips the step)
+        if (!pad_setup_shown_ || !SDL_GetJoystickFromID(pad_setup_.id())) {
+            end_pad_setup(false);
+        } else if (SDL_GetTicks() - pad_setup_since_ >= 10000) {
+            pad_setup_.Skip();
+            pad_setup_since_ = SDL_GetTicks();
+            if (pad_setup_.done()) {
+                end_pad_setup(true);
+            }
+        }
+        ui::request_frames(2);
+    }
+    pad_setup_shown_ = false;
+}
+
+// ---- Set up buttons ------------------------------------------------------------------------
+
+namespace {
+std::string pad_guid(SDL_JoystickID id) {
+    char guid[33];
+    SDL_GUIDToString(SDL_GetJoystickGUIDForID(id), guid, sizeof(guid));
+    return guid;
+}
+}  // namespace
+
+bool App::has_saved_pad_mapping(SDL_JoystickID id) const {
+    return recomp::HasMappingLine(recomp::ReadPadMappings(folder_), pad_guid(id), SDL_GetPlatform());
+}
+
+void App::begin_pad_setup(SDL_JoystickID id) {
+    SDL_Joystick* joystick = SDL_OpenJoystick(id);
+    if (!joystick) {
+        return;
+    }
+    // (what SDL had for it, for Reset to default, unless that is a saved setup)
+    const std::string guid = pad_guid(id);
+    if (!pad_defaults_.count(guid) && SDL_IsGamepad(id) && !has_saved_pad_mapping(id)) {
+        if (char* now = SDL_GetGamepadMappingForID(id)) {
+            pad_defaults_[guid] = now;
+            SDL_free(now);
+        }
+    }
+    pad_setup_.Begin(joystick);
+    SDL_CloseJoystick(joystick);  // (the gamepad stays open, and the raw events come with it)
+    pad_setup_on_ = true;
+    pad_setup_shown_ = true;  // (drawn from the next frame on)
+    pad_setup_since_ = SDL_GetTicks();
+    pad_setup_note_.clear();
+    testing_pad_ = 0;
+}
+
+// Over: all the steps done (or `save` false: left, nothing kept). The mapping is used at once and kept in gamecontrollerdb.txt.
+void App::end_pad_setup(bool save) {
+    const SDL_JoystickID id = pad_setup_.id();
+    pad_setup_on_ = false;
+    nav_hold_ = true;  // (the button last pressed is not the launcher's until it is let go)
+    pad_setup_note_pad_ = id;
+    if (!save || !pad_setup_.any()) {
+        pad_setup_note_ = save ? "Nothing was pressed, so nothing changed." : "Cancelled: nothing changed.";
+        return;
+    }
+    const char* name = SDL_GetJoystickNameForID(id);
+    const std::string line = recomp::BuildPadMapping(pad_guid(id), name ? name : "", SDL_GetPlatform(), pad_setup_.inputs());
+    if (SDL_AddGamepadMapping(line.c_str()) < 0) {
+        pad_setup_note_ = "That layout could not be used.";
+        return;
+    }
+    pad_setup_note_ = recomp::SavePadMapping(folder_, pad_guid(id), SDL_GetPlatform(), line)
+                          ? "Saved: every game uses this layout from now on."
+                          : "In use now, but it could not be saved.";
+}
+
+// The saved layout removed; the controller goes back to what SDL had for it (or the generic guess)
+void App::reset_pad_setup(SDL_JoystickID id) {
+    recomp::SavePadMapping(folder_, pad_guid(id), SDL_GetPlatform(), "");
+    const auto before = pad_defaults_.find(pad_guid(id));
+    const std::string mapping = before != pad_defaults_.end() ? before->second : recomp::GenericPadMapping(id);
+    if (!mapping.empty()) {
+        SDL_AddGamepadMapping(mapping.c_str());
+    }
+    pad_setup_note_ = "Back to the default layout.";
+    pad_setup_note_pad_ = id;
+}
+
+// While a setup waits for a button: the controller's own events are the setup's (its raw ones are what is asked for, its
+// gamepad ones must not move the launcher), Esc leaves and Space skips the step.
+bool App::pad_setup_event(const SDL_Event& event) {
+    if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
+        const SDL_Scancode key = event.key.scancode;
+        if (key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_SPACE) {
+            if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+                if (key == SDL_SCANCODE_ESCAPE) {
+                    end_pad_setup(false);
+                } else {
+                    pad_setup_.Skip();
+                    pad_setup_since_ = SDL_GetTicks();
+                    if (pad_setup_.done()) {
+                        end_pad_setup(true);
+                    }
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+    if (event.type == SDL_EVENT_JOYSTICK_REMOVED && event.jdevice.which == pad_setup_.id()) {
+        end_pad_setup(false);
+        return false;
+    }
+    if (event.type >= SDL_EVENT_GAMEPAD_AXIS_MOTION && event.type <= SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED) {
+        return event.gbutton.which == pad_setup_.id();  // (every gamepad event has its device first after the common fields)
+    }
+    const int before = pad_setup_.step();
+    if (!pad_setup_.Feed(event)) {
+        return false;
+    }
+    if (pad_setup_.step() != before) {
+        pad_setup_since_ = SDL_GetTicks();
+        ui::request_frames(2);
+        if (pad_setup_.done()) {
+            end_pad_setup(true);
+        }
+    }
+    return true;
 }
 
 // What the arrow keys and a gamepad do beyond moving the ring and pressing what it is on (which is ImGui's).
@@ -5787,6 +5915,45 @@ void App::controllers_page(float width) {
                 test_back_since_ = 0;
             }
         });
+        // (Set up buttons: each direction and button pressed in turn, for a controller whose buttons do the wrong things)
+        inset_separator(width);
+        const bool setting_up = pad_setup_on_ && pad_setup_.id() == pads[i];
+        if (setting_up) {
+            pad_setup_shown_ = true;
+            const std::string asking = std::string(Tr("Press")) + ": " + Tr(recomp::kPadSteps[pad_setup_.step()].name);
+            const std::string detail = std::string(Tr("Step")) + " " + std::to_string(pad_setup_.step() + 1) + "/" + std::to_string(recomp::kPadStepCount) +
+                                       "  ·  " + Tr("Esc cancels, Space skips; or wait 10 seconds.");
+            row(width, asking.c_str(), detail.c_str(), 230.0f, 36.0f, [&] {
+                if (ui::button("Skip", Kind::Primary, 110.0f)) {
+                    pad_setup_.Skip();
+                    pad_setup_since_ = SDL_GetTicks();
+                    if (pad_setup_.done()) {
+                        end_pad_setup(true);
+                    }
+                }
+                ImGui::SameLine(0.0f, px(10));
+                if (ui::button("Cancel", Kind::Secondary, 110.0f)) {
+                    end_pad_setup(false);
+                }
+            });
+        } else {
+            const bool saved = has_saved_pad_mapping(pads[i]);
+            const std::string note = pad_setup_note_pad_ == pads[i] && !pad_setup_note_.empty() ? Tr(pad_setup_note_) : "";
+            row(width, "Set up buttons",
+                note.empty() ? "Press each direction and button of this controller in turn, if its buttons do the wrong things."
+                             : note.c_str(),
+                saved ? 330.0f : 150.0f, 36.0f, [&] {
+                    if (saved) {
+                        if (ui::button("Reset to default", Kind::Secondary, 170.0f)) {
+                            reset_pad_setup(pads[i]);
+                        }
+                        ImGui::SameLine(0.0f, px(10));
+                    }
+                    if (ui::button("Set up", Kind::Secondary, 150.0f)) {
+                        begin_pad_setup(pads[i]);
+                    }
+                });
+        }
         ImGui::PopID();
     }
     card.end();
