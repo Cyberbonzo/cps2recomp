@@ -63,6 +63,12 @@ the monitor can't take is never chosen while playing.
     says the delay and the rate measured). Online, always the board's own clock.
   - The in-game menu is drawn compact on it, so a page fits in 224 lines. A vertical game is shown as the board sends
     it, for a monitor turned on its side. Turn Widescreen off with it.
+- **CRT picture** (in the menu, Display > Arcade monitor; Windows, with the CRT output on): the picture's size and place
+  on the CRT, set on the CRT itself. A test grid takes the game's place, its very edges marked: the d-pad (or the
+  arrows) moves the picture, the shoulders (or Q and E) make it narrower or wider, X (or Delete) puts it back to 0, A
+  (or Enter) keeps it and B (or Esc) puts back what it was. It changes the mode's own timings, as GroovyMAME's geometry
+  does, so the picture is never scaled; the mode is made again once you stop pressing, which takes a second or two.
+  Kept for every game on the computer (`crt.ini` in recomp's own folder), the other recomp ports too.
 - **CRT screen**: *Auto* finds the CRT: the screen whose desktop has 576 lines or fewer (480i, say), else the main one.
   Or the main screen, or the second, third or fourth in the order the system lists them.
 

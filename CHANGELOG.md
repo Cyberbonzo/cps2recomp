@@ -24,6 +24,9 @@
   with EDID emulation is all it needs: no VMMaker modes. It always goes full screen on the CRT (it used to open a
   window too large for the TV, spilling onto the other screen, when full screen was off), synced to the screen with the
   menu compact. Set it again on the launcher: the old options are not carried over.
+- **CRT picture**: the picture's size and place on the CRT, set on the CRT itself from the menu (Display > Arcade
+  monitor): a test grid, the d-pad to move it, the shoulders to make it narrower or wider. The mode's own timings, as
+  GroovyMAME's geometry, never scaled; kept for every game on the computer.
 
 ## 1.6.0-beta.7
 

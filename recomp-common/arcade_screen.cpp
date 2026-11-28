@@ -26,6 +26,20 @@ namespace recomp::sdl {
 namespace {
     bool switchresUp = false;   // (sr_init done)
     bool switchresMade = false; // (the desktop in a mode it made)
+    // (the geometry the next mode has: SwitchresGeometry; and the mode made, to make again: SwitchresAdjust)
+    double geometrySize = 1.0;
+    int geometryAcross = 0, geometryDown = 0;
+    int madeWidth = 0, madeHeight = 0;
+    double madeRate = 0;
+    void SetGeometryOptions() {
+        char value[32];
+        snprintf(value, sizeof value, "%.4f", geometrySize);
+        sr_set_option("h_size", value);
+        snprintf(value, sizeof value, "%d", geometryAcross);
+        sr_set_option("h_shift", value);
+        snprintf(value, sizeof value, "%d", geometryDown);
+        sr_set_option("v_shift", value);
+    }
 
     // (Switchres's own lines, in the game's log)
     void SwitchresSays(const char *format, ...) {
@@ -57,6 +71,7 @@ bool SwitchresMake(int screen, const char *monitor, int width, int height, doubl
     // (the mode added to the driver's list when the game starts and taken out at the end, as GroovyMAME can: no modes
     // installed beforehand with VMMaker; CRT Emudriver, or a stock AMD driver for 31 kHz)
     sr_set_option("allow_hardware_refresh", "1");
+    SetGeometryOptions();
     // (the screen chosen, by its Windows name (\\.\DISPLAY2, say): the same screen the window goes to, as SDL has it)
     char which[CCHDEVICENAME] = "auto";
     SDL_Rect bounds{};
@@ -81,11 +96,43 @@ bool SwitchresMake(int screen, const char *monitor, int width, int height, doubl
         return false;
     }
     switchresMade = true;
+    madeWidth = width;
+    madeHeight = height;
+    madeRate = rate;
     made.width = mode.width;
     made.height = mode.height;
     made.vfreq = mode.vfreq;
     made.hfreq = mode.hfreq;
     made.exact = !mode.is_refresh_off && std::fabs(mode.vfreq - rate) < 0.01;
+    return true;
+}
+
+void SwitchresGeometry(const CrtGeometry &geometry, int columns, int boardWidth) {
+    geometrySize = CrtHSize(geometry);
+    geometryAcross = CrtHShift(geometry, columns, boardWidth);
+    geometryDown = geometry.down;
+}
+
+bool SwitchresAdjust(MadeMode &made, std::string &error) {
+    if (!switchresMade) {
+        error = "no mode made";
+        return false;
+    }
+    const uint64_t start = SDL_GetTicksNS();
+    sr_set_disp(0); // (the screen it opened: the options from now are its own)
+    SetGeometryOptions();
+    sr_mode mode{};
+    if (!sr_switch_to_mode(madeWidth, madeHeight, madeRate, 0, &mode)) {
+        error = "Switchres could not make the mode again";
+        return false;
+    }
+    made.width = mode.width;
+    made.height = mode.height;
+    made.vfreq = mode.vfreq;
+    made.hfreq = mode.hfreq;
+    made.exact = !mode.is_refresh_off && std::fabs(mode.vfreq - madeRate) < 0.01;
+    fprintf(stderr, "full screen: switchres made the mode again (h_size %.2f, h_shift %d, v_shift %d) in %.0f ms\n", geometrySize,
+            geometryAcross, geometryDown, (SDL_GetTicksNS() - start) / 1e6);
     return true;
 }
 
@@ -230,6 +277,11 @@ bool SwitchresMake(int, const char *, int, int, double, MadeMode &, std::string 
     error = "this build has no Switchres (Windows only)";
     return false;
 }
+void SwitchresGeometry(const CrtGeometry &, int, int) {}
+bool SwitchresAdjust(MadeMode &, std::string &error) {
+    error = "this build has no Switchres (Windows only)";
+    return false;
+}
 bool SwitchresActive() {
     return false;
 }
@@ -245,6 +297,78 @@ bool RefreshClock::Next(uint64_t, uint64_t &, double &) const {
 
 #endif
 
+// The CRT's geometry
+
+namespace {
+    std::string CrtIniPath() {
+        char *folder = SDL_GetPrefPath("recomp", "CRT");
+        std::string path = folder ? std::string(folder) + "crt.ini" : std::string();
+        SDL_free(folder);
+        return path;
+    }
+} // namespace
+
+CrtGeometry LoadCrtGeometry() {
+    CrtGeometry geometry;
+    const std::string path = CrtIniPath();
+    FILE *file = path.empty() ? nullptr : fopen(path.c_str(), "r");
+    if (!file) {
+        return geometry;
+    }
+    char line[128];
+    while (fgets(line, sizeof line, file)) {
+        int value = 0;
+        if (sscanf(line, " width = %d", &value) == 1) {
+            geometry.width = value;
+        } else if (sscanf(line, " across = %d", &value) == 1) {
+            geometry.across = value;
+        } else if (sscanf(line, " down = %d", &value) == 1) {
+            geometry.down = value;
+        }
+    }
+    fclose(file);
+    geometry.width = std::clamp(geometry.width, -kCrtGeometrySteps, kCrtGeometrySteps);
+    geometry.across = std::clamp(geometry.across, -kCrtGeometrySteps, kCrtGeometrySteps);
+    geometry.down = std::clamp(geometry.down, -kCrtGeometrySteps, kCrtGeometrySteps);
+    return geometry;
+}
+
+void SaveCrtGeometry(const CrtGeometry &geometry) {
+    const std::string path = CrtIniPath();
+    FILE *file = path.empty() ? nullptr : fopen(path.c_str(), "w");
+    if (!file) {
+        fprintf(stderr, "crt picture: %s could not be written\n", path.c_str());
+        return;
+    }
+    fprintf(file, "# The CRT picture's size and place, for every recomp port on this machine (steps of %d either way)\n"
+                  "width = %d\nacross = %d\ndown = %d\n",
+            kCrtGeometrySteps, geometry.width, geometry.across, geometry.down);
+    fclose(file);
+}
+
+double CrtHSize(const CrtGeometry &geometry) {
+    return 1.0 + 0.02 * geometry.width;
+}
+
+int CrtHShift(const CrtGeometry &geometry, int columns, int boardWidth) {
+    return static_cast<int>(std::lround(2.0 * geometry.across * columns / (boardWidth > 0 ? boardWidth : columns)));
+}
+
+bool ArcadeScreen::SetGeometry(const CrtGeometry &geometry) {
+    m_geometry = geometry;
+    if (!SwitchresActive() || m_columns <= 0) {
+        return false;
+    }
+    SwitchresGeometry(m_geometry, m_columns, m_board.width);
+    MadeMode made;
+    std::string error;
+    if (!SwitchresAdjust(made, error)) {
+        fprintf(stderr, "crt picture: %s\n", error.c_str());
+        return false;
+    }
+    return true;
+}
+
 // The arcade screen
 
 void ArcadeScreen::SetFullscreen(SDL_Window *window, const ArcadeChoices &choices, bool full) {
@@ -254,10 +378,14 @@ void ArcadeScreen::SetFullscreen(SDL_Window *window, const ArcadeChoices &choice
         MadeMode made;
         std::string error;
         // (a super resolution; where the card can't make one, the board's own columns)
+        SwitchresGeometry(m_geometry, columns, m_board.width);
         bool madeIt = SwitchresMake(choices.screen, monitor, columns, m_board.lines, m_board.rate, made, error);
+        m_columns = columns;
         if (!madeIt && columns != m_board.width) {
             fprintf(stderr, "full screen: switchres: %s at %dx%d; %dx%d instead\n", error.c_str(), columns, m_board.lines, m_board.width, m_board.lines);
+            SwitchresGeometry(m_geometry, m_board.width, m_board.width);
             madeIt = SwitchresMake(choices.screen, monitor, m_board.width, m_board.lines, m_board.rate, made, error);
+            m_columns = m_board.width;
         }
         if (madeIt) {
             fprintf(stderr, "full screen: switchres made %dx%d at %.3f Hz (%.3f kHz)%s for monitor %s\n", made.width, made.height,

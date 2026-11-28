@@ -162,6 +162,7 @@ struct Port {
     int owed = 0;         // the game's frames due, in ticks of the rate (whole frames run at once)
     bool paused = false;
     int steps = 0;        // frames to go on by while stopped
+    bool crtPictureAsked = false; // (the menu's CRT picture: frontend_sdl.cpp opens it, recomp-common's crt_picture.h)
     // In a Multi game run (runtime/game.h, MultiGame): held, the game runs kHurry frames a tick, unheard
     static constexpr int kHurry = 4;
     bool hurry = false;

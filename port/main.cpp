@@ -779,6 +779,13 @@ void RegisterPortFeatures() {
     // playing. Everything else follows from them: full screen on that screen, a super resolution at the board's exact
     // rate made by Switchres on Windows (no modes to install; else one the system lists, else the desktop's own), the
     // frames synced to the screen, the menu compact)
+    // (crt_picture: frontend_sdl.cpp, recomp-common's crt_picture.h; only where Switchres made the mode)
+    TheGame().commands.push_back({"crt_picture", "Arcade monitor", "CRT picture",
+                                  "The picture's size and place on the CRT, set on the CRT itself: a test grid in place of the "
+                                  "game, the d-pad or the arrows moving it, the shoulders or Q and E making it narrower or wider "
+                                  "(the mode's own timings, never scaled). Kept for every game on this computer. Only with the "
+                                  "CRT output on, on Windows.",
+                                  nullptr});
     static const std::string crtOutput = recomp::sdl::CrtOutputDescription({Video::kWidth, Video::kHeight, Machine::kFramesPerSecond});
     TheGame().features.push_back({"crt_output", "Arcade monitor", "CRT output", crtOutput.c_str(),
                                   kFeatureLauncherOnly, {std::begin(recomp::sdl::kCrtOutputNames), std::end(recomp::sdl::kCrtOutputNames)}});
@@ -1412,6 +1419,14 @@ void Port::RunCommand(size_t index) {
     const auto &commands = TheGame().commands;
     if (index < commands.size() && !strcmp(commands[index].name, "online_host")) {
         HostFromMenu();
+        return;
+    }
+    if (index < commands.size() && !strcmp(commands[index].name, "crt_picture")) {
+        if (recomp::sdl::SwitchresActive()) {
+            crtPictureAsked = true;
+        } else {
+            menu.Note(recomp::i18n::Tr("Only with the CRT output on, in full screen on the CRT, on Windows."));
+        }
         return;
     }
     if (index < commands.size() && !strcmp(commands[index].name, "scene_save")) {

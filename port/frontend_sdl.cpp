@@ -5,6 +5,7 @@
 #include "game_info.h"
 
 #include "../recomp-common/arcade_screen.h"
+#include "../recomp-common/crt_picture.h"
 #include "bindings.h"
 #include "gamepad_slots.h"
 #include "keyboard_input.h"
@@ -527,6 +528,62 @@ int RunWindowed(Port &port) {
     const double kFrameNs = 1e9 / Machine::kFramesPerSecond;
     uint64_t nextFrame = SDL_GetTicksNS();
     bool running = true;
+    // The CRT picture (the menu's command: recomp-common's crt_picture.h): a test grid in place of the game, which
+    // doesn't run meanwhile; the player's presses its own
+    recomp::sdl::CrtPictureAdjust crtPicture;
+    std::vector<uint32_t> crtGrid;
+    auto crtPress = [&](recomp::sdl::CrtAction action) {
+        using Result = recomp::sdl::CrtPictureAdjust::Result;
+        const Result result = crtPicture.Press(action, SDL_GetTicksNS());
+        if (result == Result::Kept) {
+            recomp::sdl::SaveCrtGeometry(crtPicture.Now());
+            if (crtPicture.Applied() != crtPicture.Now()) {
+                Arcade().SetGeometry(crtPicture.Now());
+            }
+        } else if (result == Result::Cancelled && crtPicture.Applied() != crtPicture.Was()) {
+            Arcade().SetGeometry(crtPicture.Was());
+        }
+        if (result != Result::Open) {
+            nextFrame = SDL_GetTicksNS();
+            Arcade().Menu(); // (its time not the game's)
+        }
+    };
+    // (an event of the CRT picture's: true where it took it)
+    auto crtEvent = [&](const SDL_Event &ev) {
+        using recomp::sdl::CrtAction;
+        if (ev.type == SDL_EVENT_KEY_DOWN) {
+            switch (ev.key.scancode) {
+            case SDL_SCANCODE_LEFT: crtPress(CrtAction::Left); break;
+            case SDL_SCANCODE_RIGHT: crtPress(CrtAction::Right); break;
+            case SDL_SCANCODE_UP: crtPress(CrtAction::Up); break;
+            case SDL_SCANCODE_DOWN: crtPress(CrtAction::Down); break;
+            case SDL_SCANCODE_Q: crtPress(CrtAction::Narrower); break;
+            case SDL_SCANCODE_E: crtPress(CrtAction::Wider); break;
+            case SDL_SCANCODE_DELETE: case SDL_SCANCODE_BACKSPACE: crtPress(CrtAction::Reset); break;
+            case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: if (!ev.key.repeat) crtPress(CrtAction::Keep); break;
+            case SDL_SCANCODE_ESCAPE: if (!ev.key.repeat) crtPress(CrtAction::Cancel); break;
+            default: break;
+            }
+            return true;
+        }
+        if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+            switch (ev.gbutton.button) {
+            case SDL_GAMEPAD_BUTTON_DPAD_LEFT: crtPress(CrtAction::Left); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: crtPress(CrtAction::Right); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_UP: crtPress(CrtAction::Up); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_DOWN: crtPress(CrtAction::Down); break;
+            case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: crtPress(CrtAction::Narrower); break;
+            case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: crtPress(CrtAction::Wider); break;
+            case SDL_GAMEPAD_BUTTON_WEST: crtPress(CrtAction::Reset); break;
+            case SDL_GAMEPAD_BUTTON_SOUTH: crtPress(CrtAction::Keep); break;
+            case SDL_GAMEPAD_BUTTON_EAST: case SDL_GAMEPAD_BUTTON_BACK: crtPress(CrtAction::Cancel); break;
+            default: break;
+            }
+            return true;
+        }
+        return ev.type == SDL_EVENT_KEY_UP || ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP || ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION ||
+               ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP || ev.type == SDL_EVENT_TEXT_INPUT;
+    };
     while (running && !port.quit && (port.opt.frames == 0 || port.frame < port.opt.frames)) {
         SDL_Event ev;
         const bool menuWasOpen = port.menu.IsOpen() || port.leaving;
@@ -540,6 +597,9 @@ int RunWindowed(Port &port) {
                 continue;
             }
             if (touch.Event(ev)) {
+                continue;
+            }
+            if (crtPicture.IsOpen() && crtEvent(ev)) {
                 continue;
             }
             if (port.typing && ev.type == SDL_EVENT_TEXT_INPUT) {
@@ -1000,6 +1060,27 @@ int RunWindowed(Port &port) {
             // (online, the menu on the game's own picture, where it is shown: for the mouse, menu_sdl.h)
             menuPlace = {where.x, where.y, where.w, where.h, turned ? +Video::kHeight : port.ShownWidth(),
                          turned ? port.ShownWidth() : +Video::kHeight};
+        }
+        // The CRT picture asked for in the menu: the menu closed, the grid in place of the game (which doesn't run)
+        if (port.crtPictureAsked) {
+            port.crtPictureAsked = false;
+            if (port.menu.IsOpen()) {
+                port.menu.Close();
+            }
+            crtPicture.Start(Arcade().Geometry());
+        }
+        if (crtPicture.IsOpen()) {
+            recomp::sdl::CrtGeometry due;
+            if (crtPicture.Due(SDL_GetTicksNS(), due)) {
+                Arcade().SetGeometry(due);
+            }
+            crtGrid.assign(static_cast<size_t>(Video::kWidth) * Video::kHeight, 0);
+            crtPicture.Draw(crtGrid.data(), Video::kWidth, Video::kHeight);
+            presenter.Show(crtGrid.data(), Video::kWidth, Video::kHeight, where, nullptr, false);
+            SDL_Delay(8);
+            nextFrame = SDL_GetTicksNS();
+            Arcade().Menu();
+            continue;
         }
         if (port.menu.IsOpen() && !port.net) {
             onlinePads.Clear();
