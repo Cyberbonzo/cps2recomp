@@ -690,6 +690,7 @@ App::App(SDL_Window* window)
     }
     // (controllers SDL doesn't know: gamecontrollerdb.txt beside the launcher or in its folder, as the game reads it)
     recomp::AddGamepadMappings({program_folder_, folder_});
+    recomp::MapUnknownJoysticks();  // (and any still unknown: an arcade stick in DirectInput mode)
     for (const Target& target : targets()) {
         auto slot = std::make_unique<Slot>(target.folder / "settings.ini");
         slot->about = target.about;
@@ -1974,6 +1975,9 @@ void App::after_game(Slot& one) {
 bool App::consume(const SDL_Event& event) {
     if (capture_action_ >= 0 && capture(event)) {
         return true;
+    }
+    if (event.type == SDL_EVENT_JOYSTICK_ADDED) {
+        recomp::MapUnknownJoystick(event.jdevice.which);  // (the Controllers page lists the gamepads each frame)
     }
     if (event.type == SDL_EVENT_GAMEPAD_ADDED && interactive_ && SDL_GetTicks() < 2000) {
         show_focus_ = true;  // (a gamepad that was there when the launcher started)

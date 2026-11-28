@@ -206,6 +206,7 @@ int RunWindowed(Port &port) {
         const std::string mine = port.PlayerFolder();
         recomp::AddGamepadMappings({base ? std::filesystem::u8path(base) : std::filesystem::path(), LauncherFolder(),
                                     mine.empty() ? std::filesystem::path() : std::filesystem::u8path(mine)});
+        recomp::MapUnknownJoysticks(); // (and any still unknown: an arcade stick in DirectInput mode)
     }
     // (the window: so many times the board's 224 lines, --scale's or the Display page's)
     const int scale = port.opt.scale > 0 ? port.opt.scale : WindowSize();
@@ -688,9 +689,17 @@ int RunWindowed(Port &port) {
                 }
                 if (ev.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK && stickWaiting) {
                     stickWaiting = false;
-                    if (!port.menu.IsOpen()) {
+                    // (a tap opens the menu only where the player's choice has the stick's click open it)
+                    if (!port.menu.IsOpen() && recomp::sdl::MenuButton(SDL_GAMEPAD_BUTTON_LEFT_STICK)) {
                         toggleMenu();
                     }
+                }
+                break;
+            case SDL_EVENT_JOYSTICK_ADDED:
+                // (one SDL has no mapping for, given a generic one: a gamepad from now on)
+                if (recomp::MapUnknownJoystick(ev.jdevice.which)) {
+                    controllers.Added(ev.jdevice.which);
+                    padsGivenFor = -1;
                 }
                 break;
             case SDL_EVENT_GAMEPAD_ADDED:
