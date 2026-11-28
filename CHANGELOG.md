@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Online chat**: a long line goes on to the next instead of off the picture (4:3 above all), lines can be twice as
+  long (120 letters), T (typing a line) shows the last eight said again for whoever looked away between rounds, and
+  **Chat text** (the Online menu, Normal or Small) makes the letters smaller.
 - **A new launcher, in the in-game menu's look**: tabs along the top (Library, Online, Settings, Controllers, Multi game;
   LB/RB go through them) and your games as a grid of pictures, each game's last screen when you quit it, with the one
   chosen beside them: Play, Host online, Full screen, Widescreen, and its own page. Finding your ROM sets, updates and

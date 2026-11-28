@@ -716,6 +716,10 @@ void RegisterPortFeatures() {
                                   "for the match. Choose Unlisted match to share the code privately. This row again stops hosting.",
                                   nullptr});
     // (names: shown unless hidden, whatever the preset, so a switch that hides them)
+    TheGame().features.push_back({"online_chat_size", "Online", "Chat text",
+                                  "The size of the chat's letters on the picture. Small fits about half as much again on a line; "
+                                  "a line too long for the picture goes on to the next either way.",
+                                  0, {"Normal", "Small"}});
     TheGame().features.push_back({"online_hide_names", "Online", "Hide names",
                                   "During an online match, each player's name is under their life bar (the name each gave on "
                                   "the launcher's Online page), and under it a win streak of two or more: this hides them.",
@@ -2151,14 +2155,45 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
         // The chat: its lines at the left, above the super gauges, the newest lowest, and the line being typed under them
         float y = H - 44.0f;
         if (bottomInset) y = std::min(y, static_cast<float>(H - 11 - bottomInset - said * 14));
-        auto line = [&](const std::string &text, recomp::text::Color colour) {
-            const float width = recomp::text::TextWidth(text.c_str(), 1);
-            canvas.Fill(7, y - 2, width + 6, 12, {20, 22, 30, 200});
-            canvas.Text(10, y, 1, 0, colour, text.c_str());
-            if (panels) {
-                panels->push_back({7, static_cast<int>(y) - 2, static_cast<int>(width) + 7, 12});
+        // (the letters: the usual, or the small ones, Chat text; a line too long for the picture, 4:3 above all, goes on
+        // to the next at a word, its first part highest: they are drawn going up)
+        const bool small = FeatureValue("online_chat_size") == 1;
+        const float step = small ? 9 : 12, chatRoom = static_cast<float>(W) - 26;
+        const auto widthOf = [&](const std::string &text) {
+            return small ? recomp::text::SmallTextWidth(text.c_str(), 1) : recomp::text::TextWidth(text.c_str(), 1);
+        };
+        auto one = [&](const std::string &text, recomp::text::Color colour) {
+            const float width = widthOf(text);
+            canvas.Fill(7, y - 2, width + 6, step, {20, 22, 30, 200});
+            if (small) {
+                canvas.SmallText(10, y, 1, colour, text.c_str());
+            } else {
+                canvas.Text(10, y, 1, 0, colour, text.c_str());
             }
-            y -= 12;
+            if (panels) {
+                panels->push_back({7, static_cast<int>(y) - 2, static_cast<int>(width) + 7, static_cast<int>(step)});
+            }
+            y -= step;
+        };
+        auto line = [&](const std::string &text, recomp::text::Color colour) {
+            std::vector<std::string> lines;
+            std::string rest = text;
+            while (widthOf(rest) > chatRoom && rest.size() > 1) {
+                size_t cut = rest.size();
+                while (cut > 1 && widthOf(rest.substr(0, cut)) > chatRoom) {
+                    cut--;
+                }
+                const size_t space = rest.rfind(' ', cut);
+                if (space != std::string::npos && space > cut / 2) {
+                    cut = space;
+                }
+                lines.push_back(rest.substr(0, cut));
+                rest = "  " + rest.substr(cut < rest.size() && rest[cut] == ' ' ? cut + 1 : cut); // (set in a little)
+            }
+            lines.push_back(rest);
+            for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+                one(*it, colour);
+            }
         };
         // (and under them, what the keys and buttons are: while a line is typed, and for a while as a match begins)
 #ifdef __ANDROID__
@@ -2175,7 +2210,9 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
         } else if (tick < chatHintUntil) {
             line(open, {170, 170, 170, 255});
         }
-        for (auto it = chat.rbegin(); it != chat.rend(); ++it) {
+        // (while a line is typed, the last ones said, those gone from the screen too: as Fightcade's chat)
+        const std::deque<ChatLine> &shown = typing ? chatHistory : chat;
+        for (auto it = shown.rbegin(); it != shown.rend(); ++it) {
             line(it->text, it->own ? recomp::text::Color{170, 200, 255, 255} : recomp::text::Color{255, 255, 255, 255});
         }
     }
@@ -3636,7 +3673,7 @@ void Port::Say() {
     net->Say(line);
     const std::string name = net->Watching() ? net->OwnName() : net->MachineName(net->Local());
     if (line.find_first_not_of(' ') != std::string::npos) {
-        chat.push_back({(name.empty() ? "You" : name) + ": " + line.substr(0, Netplay::kChatMost), tick + kChatTicks, true});
+        AddChat((name.empty() ? "You" : name) + ": " + line.substr(0, Netplay::kChatMost), tick + kChatTicks, true);
     }
 }
 
@@ -3644,13 +3681,13 @@ void Port::HearChat() {
     for (const auto &[machine, line] : net->TakeHeard()) {
         if (machine < 0) { // (a spectator's: its name and the line, as said)
             fprintf(stderr, "online: chat: %s\n", line.c_str());
-            chat.push_back({line, tick + kChatTicks, false});
+            AddChat(line, tick + kChatTicks, false);
             continue;
         }
         const std::string name = net->MachineName(machine);
         fprintf(stderr, "online: chat: %s: %s\n", name.empty() ? "(no name)" : name.c_str(), line.c_str());
-        chat.push_back({(name.empty() ? (net->Machines() > 2 ? "Player " + std::to_string(net->Player(machine, 0) + 1) : "Them") : name) + ": " + line,
-                        tick + kChatTicks, false});
+        AddChat((name.empty() ? (net->Machines() > 2 ? "Player " + std::to_string(net->Player(machine, 0) + 1) : "Them") : name) + ": " + line,
+                        tick + kChatTicks, false);
     }
     while (!chat.empty() && (chat.size() > kChatLines || chat.front().until <= tick)) {
         chat.pop_front();
@@ -3808,6 +3845,7 @@ void Port::BackToSolo(bool stillHosting) {
     connecting = leaving = typing = false;
     rejoin.clear();
     chat.clear();
+    chatHistory.clear();
     for (const auto &[name, value] : ownFeatures) {
         SetFeatureForNow(name.c_str(), value);
     }
@@ -4139,7 +4177,7 @@ void Port::OpenOnlineMenu() {
     }
     const size_t localBegin = onlineRows.size();
     for (const char *key : {"online_wait_input", "keyboard_only", "online_hud_opacity", "online_stats", "online_ping", "online_link_rtt",
-                            "online_delay", "online_hide_names", "online_hide_streak", "online_names_place"}) {
+                            "online_delay", "online_hide_names", "online_hide_streak", "online_names_place", "online_chat_size"}) {
         if (const Feature *feature = FindFeature(key)) pick(key, feature->title, feature->description);
     }
     if (OnlineModeHere(kOnlineTraining)) {
@@ -4247,7 +4285,7 @@ void Port::OnlineCommand(size_t index) {
         !OnlineOtherReady()) {
         // (the other player still choosing: started when they say Ready, the menu left open and the game paused)
         onlinePendingMode = onlineModes[index];
-        chat.push_back({"Starts when the other player is ready", tick + 8 * 60, true});
+        AddChat("Starts when the other player is ready", tick + 8 * 60, true);
         return;
     }
     if (net && index < onlineModes.size()) {
@@ -4319,7 +4357,7 @@ void Port::HearEvents() {
             }
             if (!said.empty()) {
                 fprintf(stderr, "online: %s\n", said.c_str());
-                chat.push_back({said, tick + kChatTicks, !net->Watching() && player == net->Local()});
+                AddChat(said, tick + kChatTicks, !net->Watching() && player == net->Local());
             }
         }
     }

@@ -363,6 +363,17 @@ struct Port {
         bool own;
     };
     std::deque<ChatLine> chat;
+    // (the last lines said, kept after they leave the screen: shown again while a line is typed, T, for whoever
+    // looked away between rounds)
+    std::deque<ChatLine> chatHistory;
+    static constexpr size_t kChatHistory = 8;
+    void AddChat(const std::string &text, uint64_t until, bool own) {
+        chat.push_back({text, until, own});
+        chatHistory.push_back({text, until, own});
+        while (chatHistory.size() > kChatHistory) {
+            chatHistory.pop_front();
+        }
+    }
     bool typing = false;
     std::string typed;
     uint64_t chatHintUntil = 0; // (how to chat, said under the chat for a while as a match begins)
