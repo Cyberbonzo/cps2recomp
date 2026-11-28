@@ -637,8 +637,9 @@ void RegisterPortFeatures() {
     TheGame().features.push_back({"input_lag", "Display", "Input lag readout",
                                   "At the bottom of the picture: how many frames the game itself takes to show a press (found in a "
                                   "fight, by running the next frames with and without one), online the match's input delay, what "
-                                  "run-ahead takes off, the port's own time from the press to handing that frame to the screen, and "
-                                  "the sum. Your screen's own delay comes on top of it."});
+                                  "run-ahead takes off, the port's own time from the press to the screen's refresh that shows that "
+                                  "frame (with VSync on, full screen on Windows; else to handing the frame to the screen), and the "
+                                  "sum. Your screen's own delay comes on top of it."});
     // (online play's readout, each player's own: Port::Shown)
     TheGame().features.push_back({"online_ping", "Online", "Ping",
                                   "The host sees its highest estimated ping to a guest. A guest sees the estimate to the farthest player through the host.",
@@ -766,9 +767,11 @@ void RegisterPortFeatures() {
     TheGame().features.push_back({"display_vsync", "Display", "VSync",
                                   "Each picture shown when the screen refreshes, so the picture never tears. The game keeps the "
                                   "board's pace (59.64 frames a second), so now and then a frame stays up for one more of the "
-                                  "screen's refreshes (on a 60 Hz screen, about every three seconds), and the controls can be a "
-                                  "frame later; on a screen slower than 60 Hz the game slows to it. Off: each picture shown as soon "
-                                  "as it's made.",
+                                  "screen's refreshes (on a 60 Hz screen, about every three seconds). Full screen on Windows, "
+                                  "each frame's controls are read as late before the refresh that shows it as the port can (a "
+                                  "frame delay), which takes most of the wait for the screen out of their lag; in a window and "
+                                  "elsewhere they can be a frame later. On a screen slower than 60 Hz the game slows to it. Off: "
+                                  "each picture shown as soon as it's made.",
                                   0});
     TheGame().features.push_back({"window_size", "Display", "Window size",
                                   "How large the window opens, in times the board's 224 lines (it can be made any size by "

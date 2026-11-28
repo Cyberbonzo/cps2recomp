@@ -18,6 +18,11 @@
   game ask for a second press.
 - **A CRT look for the menu**: on an arcade monitor (or with Compact menu on), the menu is drawn at the board's own
   resolution in capitals, with a solid bar for the row chosen and one tab at a time, sharp on a 15 kHz screen.
+- **Less input lag with VSync on, full screen on Windows**: each frame's controls are read as late before the screen's
+  refresh that shows it as the port can (a frame delay, as on an arcade monitor), instead of just after the frame
+  before. The game keeps the board's pace and every frame goes up at the refresh it did; up to most of a refresh of
+  waiting is taken out of the controls' lag (at 120 and 144 Hz, less). The input lag readout's port time
+  now runs to that refresh.
 
 ## 1.6.0-beta.7
 
