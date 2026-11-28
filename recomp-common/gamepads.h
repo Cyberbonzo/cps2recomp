@@ -15,7 +15,8 @@
 // b4 L1, b5 R1, b6 L2, b7 R2, b8 Select, b9 Start, b10 L3, b11 R3, b12 Home), the hat as the d-pad, the first two
 // axes as the left stick. A port calls MapUnknownJoysticks once its gamepads are started (after AddGamepadMappings)
 // and MapUnknownJoystick on every SDL_EVENT_JOYSTICK_ADDED, treating a true as a gamepad added (SDL may not send
-// SDL_EVENT_GAMEPAD_ADDED for a mapping added after the joystick came). The buttons can be moved in the launcher.
+// SDL_EVENT_GAMEPAD_ADDED for a mapping added after the joystick came). The buttons can be set by pressing
+// each one on the launcher's Controllers page (pad_setup.h).
 #pragma once
 
 #include <SDL3/SDL_gamepad.h>
@@ -69,22 +70,22 @@ inline int AddGamepadMappings(const std::vector<std::filesystem::path> &folders)
     return added;
 }
 
-// A generic mapping for a joystick SDL has none for (true: it is a gamepad now). One without the buttons and
-// directions a game needs (at least 4 buttons and a hat or two axes) is left alone: not every joystick is a pad.
-inline bool MapUnknownJoystick(SDL_JoystickID id) {
-    if (!id || SDL_IsGamepad(id)) {
-        return false;
+// The generic mapping for a joystick (empty for one without the buttons and directions a game needs: at least 4
+// buttons and a hat or two axes; not every joystick is a pad)
+inline std::string GenericPadMapping(SDL_JoystickID id) {
+    if (!id) {
+        return "";
     }
     SDL_Joystick *joystick = SDL_OpenJoystick(id);
     if (!joystick) {
-        return false;
+        return "";
     }
     const int buttons = SDL_GetNumJoystickButtons(joystick);
     const int axes = SDL_GetNumJoystickAxes(joystick);
     const int hats = SDL_GetNumJoystickHats(joystick);
     SDL_CloseJoystick(joystick);
     if (buttons < 4 || (hats < 1 && axes < 2)) {
-        return false;
+        return "";
     }
     char guid[33];
     SDL_GUIDToString(SDL_GetJoystickGUIDForID(id), guid, sizeof(guid));
@@ -104,9 +105,20 @@ inline bool MapUnknownJoystick(SDL_JoystickID id) {
     if (axes >= 2) {
         mapping += ",leftx:a0,lefty:a1";
     }
-    mapping += ",";
+    return mapping + ",";
+}
+
+// A generic mapping for a joystick SDL has none for (true: it is a gamepad now)
+inline bool MapUnknownJoystick(SDL_JoystickID id) {
+    if (!id || SDL_IsGamepad(id)) {
+        return false;
+    }
+    const std::string mapping = GenericPadMapping(id);
+    if (mapping.empty()) {
+        return false;
+    }
     if (SDL_AddGamepadMapping(mapping.c_str()) < 0) {
-        SDL_Log("generic mapping for %s: %s", guid, SDL_GetError());
+        SDL_Log("generic mapping for %s: %s", mapping.substr(0, mapping.find(',')).c_str(), SDL_GetError());
         return false;
     }
     SDL_Log("generic mapping for an unknown controller: %s", mapping.c_str());
