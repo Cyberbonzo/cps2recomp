@@ -503,15 +503,15 @@ inline void SvgSize(int columns, int rows, double &width, double &height) {
     width = columns * 3.0 * (DisplayShape() == Shape::SquarePixels ? 1.0 : (4.0 / 3.0) / (384.0 / 224.0));
 }
 int WindowSize();
-// The Arcade monitor page's full screen resolution (frontend_sdl.cpp: the screen switched to the board's 384 x 224, or
-// to a super resolution of its 224 lines), screen (0: the main one, 1..3: the others in the system's order) and Compact
-// menu switch
+// The Arcade monitor page's CRT output (0 off, 1 TV, 2 arcade monitor) and what follows from it (frontend_sdl.cpp,
+// recomp-common/arcade_screen.h): a super resolution of the board's lines (else its own 384 x 224) made by Switchres
+// where it is built (Windows) for that monitor's ranges (an index of recomp::sdl::kMonitorPresets), on the CRT
+// screen (recomp::sdl::kAutoScreen: found by its desktop; 0: the main one, 1..3: the others in the system's order),
+// the frames synced to it; the menu compact there by itself
+int CrtOutput();
 enum class ArcadeMode { Off, Board, Super };
 ArcadeMode ArcadeResolution();
-// In an arcade mode, frames paced by the screen's refresh: unless the Arcade monitor page's Keep the board's pace is on
 bool ArcadeSyncChosen();
-// The Arcade monitor page's Make the mode at the board's rate (Switchres: recomp-common/arcade_screen.h), and its
-// Monitor (an index of recomp::sdl::kMonitorPresets)
 bool SwitchresChosen();
 int ArcadeMonitor();
 int DisplayScreen();

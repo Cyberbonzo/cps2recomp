@@ -290,7 +290,9 @@ int RunWindowed(Port &port) {
         fprintf(stderr, "shader: %s; the picture is drawn without it\n", shaderError.c_str());
         preset.clear();
     }
-    SDL_Window *window = makeWindow(!preset.empty(), carried ? &placed : nullptr, 0, windowHeight, port.opt.fullscreen);
+    // (with the CRT output on, always full screen on it: a window there would be larger than its few lines)
+    SDL_Window *window = makeWindow(!preset.empty(), carried ? &placed : nullptr, 0, windowHeight,
+                                    port.opt.fullscreen || ArcadeResolution() != ArcadeMode::Off);
     // (opened as the preset says, or as without one when that fails)
     auto openPresenter = [&]() {
         if (!preset.empty()) {

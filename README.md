@@ -148,9 +148,9 @@ Linux, the Steam Deck and Windows can play each other.
 - **The picture your way**: sharp or smooth scaling, 4:3 or square pixels (a vertical game stood upright), and RetroArch shaders (CRT, scanlines,
   xBRZ and more, or your own preset). A camera zoom follows either fighter, keeps both in view, or closes in
   and out with the fighters' distance while the health bars stay put ([more](docs/PICTURE.md)).
-- **Arcade monitors**: a CRT (CRT Emudriver or a custom resolution) gets the board's own 384 x 224 in full screen, or a
-  super resolution such as 2560 x 224, on the screen you choose, synced to the screen with a frame delay, and on Windows
-  made at the board's exact 59.637 Hz with Switchres, as GroovyMAME does: set up on the launcher's Settings page.
+- **Arcade monitors and CRT TVs**: one setting (CRT output) and the game goes full screen on the CRT at the board's
+  own 224 lines and exact 59.637 Hz, synced to it with a frame delay. On Windows the mode is made as the game starts
+  with Switchres, as GroovyMAME does: CRT Emudriver is all it needs, no modes to install.
 - **Controls**: keyboard, gamepad or arcade stick, every button changeable per player and per game.
 - **An in-game menu**: save states, reset and quit always in its top row, every option under the same tabs in every
   game (Game, Display, Sound, Online, Training, Modes, Stage, Cheats, Capture), rewind and a practice point, speed and

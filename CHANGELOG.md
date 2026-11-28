@@ -16,8 +16,14 @@
   has it, Left/Right set a switch, and the mouse reaches everything. An option changed from that preset is marked, and
   each tab says how many it has. Beside the options: what the one chosen does, and its choices. Reset game and Quit
   game ask for a second press.
-- **A CRT look for the menu**: on an arcade monitor (or with Compact menu on), the menu is drawn at the board's own
+- **A CRT look for the menu**: on an arcade monitor, the menu is drawn at the board's own
   resolution in capitals, with a solid bar for the row chosen and one tab at a time, sharp on a 15 kHz screen.
+- **CRTs with one setting, nothing to install**: the Arcade monitor page's six options are now two, **CRT output**
+  (Off, TV, Arcade monitor) and **CRT screen** (Auto finds the CRT by its low-resolution desktop). On Windows the game
+  makes its own mode with Switchres as it starts, 2560 x 224 at exactly 59.637 Hz, as GroovyMAME does, so CRT Emudriver
+  with EDID emulation is all it needs: no VMMaker modes. It always goes full screen on the CRT (it used to open a
+  window too large for the TV, spilling onto the other screen, when full screen was off), synced to the screen with the
+  menu compact. Set it again on the launcher: the old options are not carried over.
 
 ## 1.6.0-beta.7
 

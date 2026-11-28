@@ -54,12 +54,22 @@ bool SwitchresMake(int screen, const char *monitor, int width, int height, doubl
     // (the board's picture is never interlaced or doubled: a mode of its own lines, or none)
     sr_set_option("interlace", "0");
     sr_set_option("doublescan", "0");
-    // (the main screen as the system says; another by its number in the system's order)
-    char which[8] = "auto";
-    if (screen > 0 && screen < 10) {
-        snprintf(which, sizeof which, "%d", screen);
+    // (the mode added to the driver's list when the game starts and taken out at the end, as GroovyMAME can: no modes
+    // installed beforehand with VMMaker; CRT Emudriver, or a stock AMD driver for 31 kHz)
+    sr_set_option("allow_hardware_refresh", "1");
+    // (the screen chosen, by its Windows name (\\.\DISPLAY2, say): the same screen the window goes to, as SDL has it)
+    char which[CCHDEVICENAME] = "auto";
+    SDL_Rect bounds{};
+    if (SDL_GetDisplayBounds(ChosenDisplay(screen), &bounds)) {
+        MONITORINFOEXA info{};
+        info.cbSize = sizeof info;
+        const POINT middle{bounds.x + bounds.w / 2, bounds.y + bounds.h / 2};
+        if (GetMonitorInfoA(MonitorFromPoint(middle, MONITOR_DEFAULTTOPRIMARY), &info)) {
+            snprintf(which, sizeof which, "%s", info.szDevice);
+        }
     }
-    if (sr_init_disp(screen > 0 ? which : "auto", nullptr) < 0) {
+    fprintf(stderr, "full screen: switchres on %s\n", which);
+    if (sr_init_disp(which, nullptr) < 0) {
         error = "Switchres could not open the screen";
         SwitchresRestore();
         return false;
@@ -243,7 +253,13 @@ void ArcadeScreen::SetFullscreen(SDL_Window *window, const ArcadeChoices &choice
         const int columns = choices.mode == ArcadeMode::Super ? kSuperColumns : m_board.width;
         MadeMode made;
         std::string error;
-        if (SwitchresMake(choices.screen, monitor, columns, m_board.lines, m_board.rate, made, error)) {
+        // (a super resolution; where the card can't make one, the board's own columns)
+        bool madeIt = SwitchresMake(choices.screen, monitor, columns, m_board.lines, m_board.rate, made, error);
+        if (!madeIt && columns != m_board.width) {
+            fprintf(stderr, "full screen: switchres: %s at %dx%d; %dx%d instead\n", error.c_str(), columns, m_board.lines, m_board.width, m_board.lines);
+            madeIt = SwitchresMake(choices.screen, monitor, m_board.width, m_board.lines, m_board.rate, made, error);
+        }
+        if (madeIt) {
             fprintf(stderr, "full screen: switchres made %dx%d at %.3f Hz (%.3f kHz)%s for monitor %s\n", made.width, made.height,
                     made.vfreq, made.hfreq / 1000, made.exact ? "" : ", not the board's rate: the monitor's ranges allow no nearer",
                     monitor);

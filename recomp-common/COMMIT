@@ -1,8 +1,8 @@
 # A copy of recomp-common's src/ and launcher/, made by tools/sync-common.sh. Do not change it here.
-commit d9df005adee591d9ce9a5001abec2f027c80ffe5
-a943b3183c1e835a6fdc0d7b57c291dc53e84f9287eb84ed1e61eb246d05d86f  arcade_screen.cpp
+commit 59c1be06b666b5e1064ff6f2e349061826be2758
+5c9ddefef24ef969ea2fcc63cbdeb62c867edab1bc85032b3c84d38a5b053fdb  arcade_screen.cpp
 46d131fe9dd6d60bf673e51a13253f4377c53285ba6bea7dca2f968e3eba3dfa  arcade_screen.h
-66cfa5fc775133092ced0f53373ea1df1a2f914b2a38fff34c6b7ec2105de33a  arcade_sdl.h
+b11d32594562d137caccbc15b6b9ee37262e5951969a25ccbf47060129004e20  arcade_sdl.h
 1c52d24d40cf1bf66dfa57e24ae73a6bdbf8f16ea4e9f8e186dca0adf2387aa1  folders.h
 06d9b4b81ca0a67de23c85133c1335f3954cefc6834887b9e4d785175d5bb12b  gamepads.h
 587201aed7fcfc7f6cdf124b08510be8f30f0d627350b54d838d43255d437fad  i18n.h
