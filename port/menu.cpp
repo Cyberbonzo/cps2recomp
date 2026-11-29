@@ -23,6 +23,17 @@
 namespace port {
 
 namespace {
+    // The features set on the launcher's Online page alone, not in the in-game menu: how this player's own screen shows
+    // an online match (port/main.cpp's kInLauncher has them too, so the launcher shows them)
+    bool LauncherOnly(const char *name) {
+        for (const char *one : {"online_hide_names", "online_hide_streak", "online_chat_size", "online_hud_opacity"}) {
+            if (!strcmp(name, one)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // The first page's own rows
     enum { kCoin = 1, kStart2, kTest, kLeave };
 
@@ -31,11 +42,20 @@ namespace {
 void Menu::OpenOnline(Online online) {
     m_menu.Close();
     recomp::MenuConfig config;
-    config.groups = {{{recomp::MenuRow::Page, 0, kOnlinePage}},
-                     {{recomp::MenuRow::Mute}, {recomp::MenuRow::Resume}},
-                     {{recomp::MenuRow::Action, kLeave, online.leave, online.leaveDescription}}};
+    // The tabbed menu, as the game's own menu (its CRT look: drawn on the game's own picture, at the board's size): the
+    // command row (Back, Mute, leaving the match, Resume), then a tab for the match (its modes, this player's own picks)
+    // and one for each of its pages under it (a mode's own page, Network stats)
+    config.bar = {{recomp::MenuRow::Mute}, {recomp::MenuRow::Action, kLeave, online.leave, online.leaveDescription}};
+    config.groups = {{{recomp::MenuRow::Page, 0, kOnlinePage}}, {{recomp::MenuRow::Resume}}}; // (not shown when tabbed)
     config.pages.push_back({kOnlinePage, "", "The match's modes and your own picks for them.", false});
-    config.pages.insert(config.pages.end(), online.pages.begin(), online.pages.end());
+    config.tabs.push_back({"Match", {kOnlinePage}});
+    for (recomp::MenuPage page : online.pages) {
+        if (page.parent == kOnlinePage) {
+            config.tabs.push_back({page.name, {page.name}});
+            page.parent.clear(); // (its own tab, not a row of the match's)
+        }
+        config.pages.push_back(page);
+    }
     config.features = std::move(online.features);
     config.commands = std::move(online.commands);
     config.value = std::move(online.value);
@@ -44,11 +64,12 @@ void Menu::OpenOnline(Online online) {
     config.setMuted = [this](bool to) { muted = to; };
     config.confirmName = recomp::sdl::kConfirmName;
     config.closeName = recomp::sdl::kCloseName;
+    config.tabsName = recomp::sdl::kTabsName;
+    config.backName = recomp::sdl::kBackName;
     m_onlineMenu = recomp::Menu();
     m_onlineMenu.SetCompact(true); // (drawn on the game's own picture, at the board's size)
     m_onlineMenu.Configure(std::move(config));
     m_onlineMenu.Open();
-    m_onlineMenu.Buttons(recomp::kMenuConfirm); // (into the Online match page, its first row: the first page's first)
     m_online = true;
 }
 
@@ -118,7 +139,15 @@ void Menu::Configure(bool withStates) {
     // one side alone would leave the two games apart; the host sets them before hosting)
     const std::function<bool(size_t)> decided = matchDecides;
     m_ids.assign(config.features.size(), "");
+    // (the menu's rows are the game's features but those set on the launcher's Online page alone, how this player's own
+    // screen shows a match: `of` maps a row back to the game's feature)
+    const size_t base = config.features.size();
+    auto of = std::make_shared<std::vector<size_t>>();
     for (size_t i = 0; i < game.features.size(); i++) {
+        if (LauncherOnly(game.features[i].name)) {
+            continue;
+        }
+        of->push_back(i);
         m_ids.push_back(game.features[i].name);
         const cps2recomp::Feature &feature = game.features[i];
         std::string description = feature.description;
@@ -143,8 +172,11 @@ void Menu::Configure(bool withStates) {
             }
             at = bar + 1;
         }
-        auto name = [](size_t feature, int choice) -> std::string {
-            const cps2recomp::Feature &f = cps2recomp::TheGame().features[feature];
+        auto name = [of, base](size_t row, int choice) -> std::string {
+            if (row < base || row - base >= of->size()) {
+                return "";
+            }
+            const cps2recomp::Feature &f = cps2recomp::TheGame().features[(*of)[row - base]];
             return choice >= 0 && choice < static_cast<int>(f.choices.size()) ? f.choices[static_cast<size_t>(choice)] : "";
         };
         config.favourite = [favourites, name](size_t feature, int choice) { return favourites->count(name(feature, choice)) != 0; };
@@ -184,9 +216,15 @@ void Menu::Configure(bool withStates) {
         }
         config.commands.push_back({command.category, command.title, command.description});
     }
-    config.value = [](size_t feature) { return cps2recomp::FeatureSetting(cps2recomp::TheGame().features[feature].name); };
-    config.setValue = [decided](size_t feature, int value) {
-        if (decided && decided(feature)) {
+    // (a row's feature, by its place in the game's: SIZE_MAX for a row that is none)
+    const auto featureOf = [of, base](size_t row) { return row >= base && row - base < of->size() ? (*of)[row - base] : SIZE_MAX; };
+    config.value = [featureOf](size_t row) {
+        const size_t feature = featureOf(row);
+        return feature == SIZE_MAX ? 0 : cps2recomp::FeatureSetting(cps2recomp::TheGame().features[feature].name);
+    };
+    config.setValue = [decided, featureOf](size_t row, int value) {
+        const size_t feature = featureOf(row);
+        if (feature == SIZE_MAX || (decided && decided(feature))) {
             return;
         }
         cps2recomp::SetFeatureValue(cps2recomp::TheGame().features[feature].name, value);
@@ -203,7 +241,8 @@ void Menu::Configure(bool withStates) {
                 offered.back().assign(std::max<size_t>(info.choices.size(), 2), false);
             }
         }
-        config.offered = [offered](size_t feature, int choice) {
+        config.offered = [offered, featureOf](size_t row, int choice) {
+            const size_t feature = featureOf(row);
             return feature >= offered.size() || choice < 0 || choice >= static_cast<int>(offered[feature].size()) || offered[feature][static_cast<size_t>(choice)];
         };
     }
@@ -220,7 +259,10 @@ void Menu::Configure(bool withStates) {
         recomp::Ini preset("");
         recomp::SetPreset(preset, list, "enhanced");
         std::vector<int> defaults = recomp::FeatureValues(preset, list);
-        config.defaultValue = [defaults = std::move(defaults)](size_t feature) { return feature < defaults.size() ? defaults[feature] : 0; };
+        config.defaultValue = [defaults = std::move(defaults), featureOf](size_t row) {
+            const size_t feature = featureOf(row);
+            return feature < defaults.size() ? defaults[feature] : 0;
+        };
     }
     config.confirmName = recomp::sdl::kConfirmName;
     config.closeName = recomp::sdl::kCloseName;

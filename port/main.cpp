@@ -4245,9 +4245,7 @@ void Port::OpenOnlineMenu() {
     for (const char *key : {"online_stats", "online_ping", "online_link_rtt", "online_delay", "online_wait_input"}) {
         if (const Feature *feature = FindFeature(key)) row(*feature, "Network stats", OnlineRow::Own, 0);
     }
-    for (const char *key : {"online_hud_opacity", "online_hide_names", "online_hide_streak", "online_chat_size"}) {
-        if (const Feature *feature = FindFeature(key)) row(*feature, Menu::kOnlinePage, OnlineRow::Own, 0);
-    }
+    // (online_hud_opacity, online_hide_names, online_hide_streak, online_chat_size: the launcher's Online page alone)
     for (const char *key : {tag::kFeature, tag::kTeamOrder, "cross_fever", "cross_fever_auto_gauge"}) {
         if (const Feature *feature = FindFeature(key)) {
             row(*feature, Menu::kOnlinePage, OnlineRow::Fixed, 0, {}, "The host selects this rule before the match.");
@@ -4998,6 +4996,7 @@ std::string LauncherFeatureList() {
         "window_size", "display_picture", "display_vsync",                             // the window and how it is drawn
         "crt_output", "crt_display",                                                 // the arcade monitor's mode
         "online_first_to", "online_unlisted", "online_host_delay", "online_people",   // set before hosting
+        "online_hide_names", "online_hide_streak", "online_chat_size", "online_hud_opacity", // how a match shows (port/menu.cpp: launcher only)
     };
     for (recomp::FeatureInfo &f : list) {
         if (std::any_of(std::begin(kInLauncher), std::end(kInLauncher), [&f](const char *name) { return f.name == name; })) {

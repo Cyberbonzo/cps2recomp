@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The online match's menu is the tabbed menu too**: the same top row (Back, Mute, Leave the match, Resume) and a tab for
+  the match and each of its pages (a mode's own, Network stats), in the CRT look over the game.
+- **Hide names, Hide win streak, Chat text and Online HUD opacity** are set on the launcher's Online page only: no longer
+  in the in-game menus.
+- **The icon** is the two boards alone, no 2 on them (the collection has CPS-1 games as well).
 - **Online chat**: a long line goes on to the next instead of off the picture (4:3 above all), lines can be twice as
   long (120 letters), T (typing a line) shows the last eight said again for whoever looked away between rounds, and
   **Chat text** (the Online menu, Normal or Small) makes the letters smaller.
