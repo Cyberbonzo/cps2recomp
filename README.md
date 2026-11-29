@@ -100,11 +100,12 @@ Linux, the Steam Deck and Windows can play each other.
   timer, rounds); cheats are off.
 - **Four players**: in the tag-team games, with Tag team at 2 vs 2 on the host, a match is four people, each on their
   own machine or two at a machine (**People at this machine** on the Online page), all joining with the one code.
-- **Ball battle and tag team online**: in two-person matches, the host starts either from the in-game menu (Esc), which
-  pauses the match for both players while each picks their own fighters; the host starts once the other says Ready.
+- **Ball battle and tag team online**: in two-person matches, the host starts either from its page in the in-game menu
+  (Esc), at once for both, with the host's options. The other player changes their own fighter from their menu (the
+  game pauses for both meanwhile), and the mode starts again with it.
 - **Training together online**: in every fighting game the host can start a **training session** for both players
-  (Esc, **Start Training**): no clock, no knock-outs, the host's refills, and each player's own hit boxes, frame data and
-  input display. Either player can start the round over for both.
+  (Esc, **Training mode**, **Start**): no clock, no knock-outs, and the host drives it, its Training mode options (refills,
+  hit boxes, frame data, the input display...) the same on both screens. Either player can start the round over for both.
 - **Your own input delay and run-ahead**: each player chooses their own, as on Fightcade (the launcher's Online page,
   or the game's menu); the match is the same for everyone. The **input lag readout** (Display tab) shows what a
   press takes to show, online too.
@@ -148,13 +149,14 @@ Linux, the Steam Deck and Windows can play each other.
 - **The picture your way**: sharp or smooth scaling, 4:3 or square pixels (a vertical game stood upright), and RetroArch shaders (CRT, scanlines,
   xBRZ and more, or your own preset). A camera zoom follows either fighter, keeps both in view, or closes in
   and out with the fighters' distance while the health bars stay put ([more](docs/PICTURE.md)).
-- **Arcade monitors**: a CRT (CRT Emudriver or a custom resolution) gets the board's own 384 x 224 in full screen, or a
-  super resolution such as 2560 x 224, on the screen you choose, synced to the screen with a frame delay, and on Windows
-  made at the board's exact 59.637 Hz with Switchres, as GroovyMAME does: set up on the launcher's Settings page.
+- **Arcade monitors and CRT TVs**: one setting (CRT output) and the game goes full screen on the CRT at the board's
+  own 224 lines and exact 59.637 Hz, synced to it with a frame delay. On Windows the mode is made as the game starts
+  with Switchres, as GroovyMAME does: CRT Emudriver is all it needs, no modes to install.
 - **Controls**: keyboard, gamepad or arcade stick, every button changeable per player and per game.
 - **An in-game menu**: save states, reset and quit always in its top row, every option under the same tabs in every
   game (Game, Display, Sound, Online, Training, Modes, Stage, Cheats, Capture), rewind and a practice point, speed and
-  pause, frame advance; for a keyboard, a gamepad (LB/RB change tab, X puts an option back) or the mouse. On an arcade
+  pause, frame advance; for a keyboard, a gamepad (LB/RB change tab, X puts an option back) or the mouse. Any option
+  can get a hotkey (H or Y on its row), which steps it while you play: run-ahead's frames, the shader. On an arcade
   monitor it is drawn at the board's own resolution, sharp on a 15 kHz CRT.
 - **English, Brazilian Portuguese or Spanish** in the launcher and every game's menu: chosen once in the launcher (or
   the system's language). The games' own words are left as they are.
