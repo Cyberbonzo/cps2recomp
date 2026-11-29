@@ -4,7 +4,10 @@
 // The window: SDL3 picture, sound and controls around Port::RunFrame().
 #include "game_info.h"
 
+#include "../assets/icon/icon_png.h"
+#include "../recomp-common/icon.h"
 #include "../recomp-common/arcade_screen.h"
+#include "../recomp-common/crt_picture.h"
 #include "bindings.h"
 #include "gamepad_slots.h"
 #include "keyboard_input.h"
@@ -206,6 +209,7 @@ int RunWindowed(Port &port) {
         const std::string mine = port.PlayerFolder();
         recomp::AddGamepadMappings({base ? std::filesystem::u8path(base) : std::filesystem::path(), LauncherFolder(),
                                     mine.empty() ? std::filesystem::path() : std::filesystem::u8path(mine)});
+        recomp::MapUnknownJoysticks(); // (and any still unknown: an arcade stick in DirectInput mode)
     }
     // (the window: so many times the board's 224 lines, --scale's or the Display page's)
     const int scale = port.opt.scale > 0 ? port.opt.scale : WindowSize();
@@ -260,6 +264,7 @@ int RunWindowed(Port &port) {
                                   (opengl ? SDL_WINDOW_OPENGL : 0) | (getenv("CPS2RECOMP_HIDDEN_WINDOW") ? SDL_WINDOW_HIDDEN : 0)); // (hidden: for tests)
         SDL_Window *made = SDL_CreateWindowWithProperties(properties);
         SDL_DestroyProperties(properties);
+        recomp::sdl::SetWindowIcon(made, kIconPng, kIconPngSize); // (assets/icon: the task bar's, a Linux desktop's)
 #ifndef __ANDROID__
         if (made) {
             Arcade().SetFullscreen(made, ArcadeChosen(), fullscreen);
@@ -290,7 +295,9 @@ int RunWindowed(Port &port) {
         fprintf(stderr, "shader: %s; the picture is drawn without it\n", shaderError.c_str());
         preset.clear();
     }
-    SDL_Window *window = makeWindow(!preset.empty(), carried ? &placed : nullptr, 0, windowHeight, port.opt.fullscreen);
+    // (with the CRT output on, always full screen on it: a window there would be larger than its few lines)
+    SDL_Window *window = makeWindow(!preset.empty(), carried ? &placed : nullptr, 0, windowHeight,
+                                    port.opt.fullscreen || ArcadeResolution() != ArcadeMode::Off);
     // (opened as the preset says, or as without one when that fails)
     auto openPresenter = [&]() {
         if (!preset.empty()) {
@@ -525,6 +532,62 @@ int RunWindowed(Port &port) {
     const double kFrameNs = 1e9 / Machine::kFramesPerSecond;
     uint64_t nextFrame = SDL_GetTicksNS();
     bool running = true;
+    // The CRT picture (the menu's command: recomp-common's crt_picture.h): a test grid in place of the game, which
+    // doesn't run meanwhile; the player's presses its own
+    recomp::sdl::CrtPictureAdjust crtPicture;
+    std::vector<uint32_t> crtGrid;
+    auto crtPress = [&](recomp::sdl::CrtAction action) {
+        using Result = recomp::sdl::CrtPictureAdjust::Result;
+        const Result result = crtPicture.Press(action, SDL_GetTicksNS());
+        if (result == Result::Kept) {
+            recomp::sdl::SaveCrtGeometry(crtPicture.Now());
+            if (crtPicture.Applied() != crtPicture.Now()) {
+                Arcade().SetGeometry(crtPicture.Now());
+            }
+        } else if (result == Result::Cancelled && crtPicture.Applied() != crtPicture.Was()) {
+            Arcade().SetGeometry(crtPicture.Was());
+        }
+        if (result != Result::Open) {
+            nextFrame = SDL_GetTicksNS();
+            Arcade().Menu(); // (its time not the game's)
+        }
+    };
+    // (an event of the CRT picture's: true where it took it)
+    auto crtEvent = [&](const SDL_Event &ev) {
+        using recomp::sdl::CrtAction;
+        if (ev.type == SDL_EVENT_KEY_DOWN) {
+            switch (ev.key.scancode) {
+            case SDL_SCANCODE_LEFT: crtPress(CrtAction::Left); break;
+            case SDL_SCANCODE_RIGHT: crtPress(CrtAction::Right); break;
+            case SDL_SCANCODE_UP: crtPress(CrtAction::Up); break;
+            case SDL_SCANCODE_DOWN: crtPress(CrtAction::Down); break;
+            case SDL_SCANCODE_Q: crtPress(CrtAction::Narrower); break;
+            case SDL_SCANCODE_E: crtPress(CrtAction::Wider); break;
+            case SDL_SCANCODE_DELETE: case SDL_SCANCODE_BACKSPACE: crtPress(CrtAction::Reset); break;
+            case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: if (!ev.key.repeat) crtPress(CrtAction::Keep); break;
+            case SDL_SCANCODE_ESCAPE: if (!ev.key.repeat) crtPress(CrtAction::Cancel); break;
+            default: break;
+            }
+            return true;
+        }
+        if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+            switch (ev.gbutton.button) {
+            case SDL_GAMEPAD_BUTTON_DPAD_LEFT: crtPress(CrtAction::Left); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: crtPress(CrtAction::Right); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_UP: crtPress(CrtAction::Up); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_DOWN: crtPress(CrtAction::Down); break;
+            case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: crtPress(CrtAction::Narrower); break;
+            case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: crtPress(CrtAction::Wider); break;
+            case SDL_GAMEPAD_BUTTON_WEST: crtPress(CrtAction::Reset); break;
+            case SDL_GAMEPAD_BUTTON_SOUTH: crtPress(CrtAction::Keep); break;
+            case SDL_GAMEPAD_BUTTON_EAST: case SDL_GAMEPAD_BUTTON_BACK: crtPress(CrtAction::Cancel); break;
+            default: break;
+            }
+            return true;
+        }
+        return ev.type == SDL_EVENT_KEY_UP || ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP || ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION ||
+               ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP || ev.type == SDL_EVENT_TEXT_INPUT;
+    };
     while (running && !port.quit && (port.opt.frames == 0 || port.frame < port.opt.frames)) {
         SDL_Event ev;
         const bool menuWasOpen = port.menu.IsOpen() || port.leaving;
@@ -538,6 +601,9 @@ int RunWindowed(Port &port) {
                 continue;
             }
             if (touch.Event(ev)) {
+                continue;
+            }
+            if (crtPicture.IsOpen() && crtEvent(ev)) {
                 continue;
             }
             if (port.typing && ev.type == SDL_EVENT_TEXT_INPUT) {
@@ -567,6 +633,30 @@ int RunWindowed(Port &port) {
             if ((ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
                 port.LagPressed(ev.common.timestamp); // (the input lag readout: Port::Lag)
             }
+            // Hotkeys (recomp-common/hotkey.h): while the menu asks for one (H or Y on an option's row), the key or button
+            // pressed is the answer, any but those that play the game; in the game (not online: the match decides its
+            // options), a hotkey steps its option and says what it is now
+            if (port.menu.HotkeyListen(ev, [&](recomp::Hotkey hotkey) -> std::string {
+                    if (hotkey.key != SDL_SCANCODE_UNKNOWN && KeyBound(hotkey.key)) {
+                        return "That key plays the game.";
+                    }
+                    if (hotkey.button != SDL_GAMEPAD_BUTTON_INVALID && ButtonBound(hotkey.button)) {
+                        return "That button plays the game.";
+                    }
+                    return "";
+                })) {
+                menuDirty = true;
+                continue;
+            }
+            if (!port.net && !port.menu.IsOpen()) {
+                if (std::string said = port.menu.HotkeyPress(ev); !said.empty()) {
+                    for (char &c : said) { // (in capitals, as the rest said at the bottom)
+                        c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+                    }
+                    port.Said(said.c_str());
+                    continue;
+                }
+            }
             // The mouse in the menu: over a row chooses it, a click confirms, the right button goes back, the wheel
             // goes up and down (a touch is the touch controls': touch.h)
             if (Menu::Action action; port.menu.Mouse(ev, window, menuPlace, action)) {
@@ -585,7 +675,10 @@ int RunWindowed(Port &port) {
                 continue;
             }
             switch (ev.type) {
-            case SDL_EVENT_QUIT: running = false; break;
+            case SDL_EVENT_QUIT:
+                port.KeepPicture(); // (the launcher's tile of the game: its last picture)
+                running = false;
+                break;
             case SDL_EVENT_KEY_DOWN:
                 if (!port.menu.IsOpen() && !ev.key.repeat &&
                     (ev.key.scancode == SDL_SCANCODE_Q || ev.key.scancode == SDL_SCANCODE_E || ev.key.scancode == SDL_SCANCODE_W) &&
@@ -685,9 +778,17 @@ int RunWindowed(Port &port) {
                 }
                 if (ev.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK && stickWaiting) {
                     stickWaiting = false;
-                    if (!port.menu.IsOpen()) {
+                    // (a tap opens the menu only where the player's choice has the stick's click open it)
+                    if (!port.menu.IsOpen() && recomp::sdl::MenuButton(SDL_GAMEPAD_BUTTON_LEFT_STICK)) {
                         toggleMenu();
                     }
+                }
+                break;
+            case SDL_EVENT_JOYSTICK_ADDED:
+                // (one SDL has no mapping for, given a generic one: a gamepad from now on)
+                if (recomp::MapUnknownJoystick(ev.jdevice.which)) {
+                    controllers.Added(ev.jdevice.which);
+                    padsGivenFor = -1;
                 }
                 break;
             case SDL_EVENT_GAMEPAD_ADDED:
@@ -934,7 +1035,10 @@ int RunWindowed(Port &port) {
         // (Sync to the screen, in full screen at an arcade mode (the one the window was given, or the desktop in the mode
         // Switchres made) and not online: each frame waits for the screen's refresh, and the frame delay: ArcadeScreen)
         const bool arcadeMode = Arcade().OnArcade(window);
-        const bool syncScreen = Arcade().Paced(window, ArcadeChosen(), port.net != nullptr);
+        // (or on the board's clock with VSync on, shown with SDL_GPU at the screen's refreshes, full screen: its frame
+        // delay, each frame's controls read as late before the refresh it goes up at as it can be, BoardStart below)
+        const bool syncScreen = Arcade().Paced(window, ArcadeChosen(), port.net != nullptr,
+                                               FeatureOn("display_vsync") && presenter.UsesGpu() && !presenter.Shaded());
         // (the Display page's VSync, as changed in the menu)
         presenter.SetVsync(FeatureOn("display_vsync") || syncScreen);
         if (port.quit) {
@@ -995,6 +1099,27 @@ int RunWindowed(Port &port) {
             // (online, the menu on the game's own picture, where it is shown: for the mouse, menu_sdl.h)
             menuPlace = {where.x, where.y, where.w, where.h, turned ? +Video::kHeight : port.ShownWidth(),
                          turned ? port.ShownWidth() : +Video::kHeight};
+        }
+        // The CRT picture asked for in the menu: the menu closed, the grid in place of the game (which doesn't run)
+        if (port.crtPictureAsked) {
+            port.crtPictureAsked = false;
+            if (port.menu.IsOpen()) {
+                port.menu.Close();
+            }
+            crtPicture.Start(Arcade().Geometry());
+        }
+        if (crtPicture.IsOpen()) {
+            recomp::sdl::CrtGeometry due;
+            if (crtPicture.Due(SDL_GetTicksNS(), due)) {
+                Arcade().SetGeometry(due);
+            }
+            crtGrid.assign(static_cast<size_t>(Video::kWidth) * Video::kHeight, 0);
+            crtPicture.Draw(crtGrid.data(), Video::kWidth, Video::kHeight);
+            presenter.Show(crtGrid.data(), Video::kWidth, Video::kHeight, where, nullptr, false);
+            SDL_Delay(8);
+            nextFrame = SDL_GetTicksNS();
+            Arcade().Menu();
+            continue;
         }
         if (port.menu.IsOpen() && !port.net) {
             onlinePads.Clear();
@@ -1172,7 +1297,10 @@ int RunWindowed(Port &port) {
                 presenter.Show(shown.data(), port.ShownWidth(), Video::kHeight, where, isZoomed ? &zoomed : nullptr);
             }
         }
-        port.LagShown(ran, SDL_GetTicksNS()); // (the input lag readout: Port::Lag)
+        // (the input lag readout, Port::Lag: to the refresh the picture goes up at, where the frame delay on the board's
+        // clock can be and the screen's refreshes are followed; else to its handing over)
+        const uint64_t up = Arcade().Handed();
+        port.LagShown(ran, up ? up : SDL_GetTicksNS());
 
         if (syncScreen && !port.opt.unthrottled && !FastForward()) {
             // (paced by the screen: the picture just shown waited for its refresh; the frame delay waits before the next)
@@ -1181,10 +1309,12 @@ int RunWindowed(Port &port) {
             Arcade().BoardPace(arcadeMode); // (in an arcade mode, the rate as measured goes in the log)
             nextFrame += static_cast<uint64_t>(kFrameNs);
             const uint64_t now = SDL_GetTicksNS();
-            if (nextFrame > now) {
-                SDL_DelayPrecise(nextFrame - now);
-            } else if (now - nextFrame > 100000000ull) {
+            if (now > nextFrame && now - nextFrame > 100000000ull) {
                 nextFrame = now; // (fell far behind: start counting again)
+            } else if (const uint64_t start = Arcade().BoardStart(nextFrame, now); start > now) {
+                // (the board's frame due at nextFrame; with VSync on, started later by the frame delay, but the frames
+                // still the board's: nextFrame, the board's clock, goes on as it was)
+                SDL_DelayPrecise(start - now);
             }
         }
     }

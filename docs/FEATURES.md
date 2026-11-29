@@ -49,8 +49,8 @@ game, which reads the shared table, has only its own. A fighting game's table (a
 `ppp` and `kkk`, all three punches and all three kicks at once, with no key or button until they are given one.
 
 For JoyToKey or another controller-to-keyboard mapper, turn on **Game → Keyboard only**. The game reads the mapped
-keys and ignores native gamepad buttons, sticks and shortcuts, including right-stick chat. The same switch is in
-the online match menu and applies to your machine. Turn it off to use your gamepad bindings again.
+keys and ignores native gamepad buttons, sticks and shortcuts, including right-stick chat. Online it is your machine's
+own, as set before the match. Turn it off to use your gamepad bindings again.
 
 A controller SDL doesn't know as a gamepad (an arcade panel that isn't an XInput one, issue #213) is given its
 mapping by a `gamecontrollerdb.txt` in [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)'s form:
@@ -161,7 +161,7 @@ the launcher's **Open diorama** (Games page, Tools) opens it in the browser, as 
 larger by as much, so the front view (Game view) is the game's picture at any spread; turn it, pull the layers apart,
 hide or solo them, add shadows between them, haze or scanlines, take a photo at up to 4x, or record a video (MP4, or
 WebM where the browser makes no MP4: a clip once through, a scene or stage turning). The board's pixels are shown as on
-its 4:3 screen (or square, when chosen). Every scene opened is kept in the browser's list until its data for the page is
+its 4:3 screen (or square, when chosen); a scene that says its pixels' shape (`pixelAspect` in `scene.json`, a pixel's width over its height: spelunkomp's boards save it) is shown in that shape. Every scene opened is kept in the browser's list until its data for the page is
 cleared. In a saved scene, click an object to pick it out of its layer (a frame is drawn round it): hide it, show it
 alone, or bring it forward or back a step at a time (Delete, [ and ]); its layer is drawn again without it, the objects
 it covered there in its place. A clip steps frame by frame or plays at 1x to 1/16x. A scene saved with hit boxes shows

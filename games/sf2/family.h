@@ -24,9 +24,13 @@ inline constexpr Place kPlaceList[] = {
     {0x002EE2, 0x00276E}, // Champion Edition's 0022D8, placed by portmap (an instruction) by hand
     {0x002F50, 0x0027DC}, // Champion Edition's 002346, placed by portmap (an instruction) by hand
     {0x0043F4, 0x002D98}, // Champion Edition's 003224, placed by portmap (an instruction) by hand
+    {0x004634, 0x002EA0}, // the throw test where its ways in meet (tst.b 0x191(a6)) (the court) by hand
+    {0x0047D0, 0x002FCC}, // the throw test's no (moveq #0,d0; rts) (the court) by hand
     {0x00490A, 0x0032D6}, // Champion Edition's 003810, placed by portmap (an instruction) by hand
     {0x0049B0, 0x00304A}, // Champion Edition's 003512, placed by portmap (an instruction) by hand
     {0x004A58, 0x0030E4}, // Champion Edition's 0035AC, placed by portmap (an instruction) by hand
+    {0x004BDA, 0x000000}, // none: a classic throw's damage has no random part by hand
+    {0x004BDC, 0x000000}, // none: a classic throw's damage has no random part by hand
     {0x00502A, 0x003412}, // Champion Edition's 00394C, placed by portmap (named so) by hand
     {0x008FFC, 0x000000}, // none: the Board page is the DIP switches (game.cfg) by hand
     {0x00D69C, 0x007E60}, // addq.w #2,0x0(a5): a game begins (--watch FF8000 with Start pressed) by hand
@@ -47,9 +51,12 @@ inline constexpr Place kPlaceList[] = {
     {0x078052, 0x02851E}, // Champion Edition's 037A26, placed by portmap (an instruction) by hand
     {0x078270, 0x02AB98}, // a person's step: 0284E4 calls it for a person (portmap took the computer's, 0287BA) by hand
     {0x0782D4, 0x02AC1A}, // moveq #0,d0 before the person's dispatch on +3 (Champion Edition's 037D14) by hand
+    {0x07AC78, 0x02C9B8}, // the hit looked for at the end of the step (tst.b 0x49(a6); move.w 0x2A(a6),d3) (the court) by hand
     {0x07BB82, 0x000000}, // none: the computer's set-up has no plan round (0287CC) by hand
     {0x07BC12, 0x028864}, // cmpi.b #$E,0x3(a6): the computer's fight step (Champion Edition's 03A612) by hand
     {0x07D6F4, 0x000000}, // none: the computer's set-up has no character tables (0287CC) by hand
+    {0x07E274, 0x000000}, // none: the computer throws through the same test (the court) by hand
+    {0x07E36A, 0x000000}, // none: as above (the court) by hand
     {0x07E36E, 0x02936C}, // the computer's plan (bsr 2936C in its set-up, 0287DA) by hand
     {0x07F1C6, 0x003342}, // the stun's most: the word of cmpi.w #$1E,0x5E(a3) at 003340 (a fixed 1E) by hand
     {0x090F6A, 0x000000}, // none: Vega is not played (the computer's boss), no jump to the wall by hand
@@ -59,6 +66,15 @@ inline constexpr Place kPlaceList[] = {
     {0x0BE678, 0x07D3BA}, // Champion Edition's 095042, placed by portmap (an instruction) by hand
     {0x0BEBA6, 0x07D514}, // Champion Edition's 0951D2, placed by portmap (an instruction) by hand
     {0x0BEBDA, 0x07D528}, // Champion Edition's 0951E6, placed by portmap (an instruction) by hand
+    {0x0BEE72, 0x07D852}, // moveq #1,d6 after a hit's random part is added (0BEE40's code alike) by hand
+    {0x0BEE74, 0x07D854}, // mulu d6,d5 after it, where both ways meet by hand
+    {0x0BEED8, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BEF66, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BEF7C, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BEF82, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BEF88, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BEF8A, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BF662, 0x07E516}, // the players pushed apart (its clr.w; lea of player 1) (the court) by hand
     {0x0CC4E4, 0x08365E}, // Champion Edition's 09C77C, placed by portmap (an instruction) by hand
     {0x0CC630, 0x083762}, // Champion Edition's 09C880, placed by portmap (an instruction) by hand
     {0x0CCC5C, 0x083CA4}, // Champion Edition's 09CDC2, placed by portmap (an instruction) by hand
@@ -93,6 +109,7 @@ inline constexpr Place kPlaceList[] = {
     {0xFF8DD2, 0xFF8AD2}, // Champion Edition's FF8AC2, placed by portmap (named so) by hand
     {0xFF8DDC, 0xFF8ADC}, // Champion Edition's FF8ACC, placed by portmap (named so) by hand
     {0xFF8DDE, 0xFF8ADE}, // Champion Edition's FF8ACE, placed by portmap (named so) by hand
+    {0xFF8DEE, 0x000000}, // none: no first attack (the court) by hand
     {0xFF8ECE, 0xFF8BD2}, // Champion Edition's FF8BBE, placed by portmap (named so) by hand
     {0xFF8ED4, 0xFF8BD8}, // Champion Edition's FF8BC4, placed by portmap (named so) by hand
     {0xFF8ED8, 0xFF8BDC}, // Champion Edition's FF8BC8, placed by portmap (named so) by hand
@@ -132,6 +149,7 @@ inline std::vector<cps2recomp::Song> Songs() {
         {0x7E, "chunli_later", "Chun-Li's stage, faster (a fighter's health low)"},
         {0x7F, "zangief_later", "Zangief's stage, faster (a fighter's health low)"},
         {0x80, "dhalsim_later", "Dhalsim's stage, faster (a fighter's health low)"},
+        {0x84, "bison_later", "M. Bison's stage, faster (a fighter's health low)"},
         {0x81, "balrog_later", "Balrog's stage, faster (a fighter's health low)"},
         {0x82, "vega_later", "Vega's stage, faster (a fighter's health low)"},
         {0x83, "sagat_later", "Sagat's stage, faster (a fighter's health low)"},
@@ -186,6 +204,17 @@ inline constexpr uint32_t kThrownToo = 0, kSeenAsOther = 0, kNotKeptIn = 0, kCle
 // none kept in the record (the set-up's +273, 2, is the sign then)
 inline constexpr uint32_t kPlanTable = 0;
 
+// The box tables' kinds (src/ssf2t.h's kTable...: head +0, body +2, legs +4 in every game): an attack's and the pushing
+// box's places in the tables, and the bytes of an attack box (this game's hit test, 07E3D2 and 07E43C: an attack's
+// table at +8, twelve bytes a box, the pushing box's at +A)
+inline constexpr uint32_t kTableAttack = 0x8, kTablePush = 0xA, kAttackBoxSize = 0x0C;
+
+// The guard decision as a hit lands (src/guard.cpp): a table of rows by the guarding pose, at 07D95A (read at 07D90A).
+// Super Turbo's kind of it goes by the attack's +0B through the table's routines (the bytes of the table:
+// kGuardTypeBytes, 0 for none); the classic games' by the attack's +07 through a row of bytes for each guarding pose
+// (kGuardRows: where the rows' table is, 0 for none)
+inline constexpr uint32_t kGuardTypeBytes = 0, kGuardRows = 0x07D95A;
+
 // The loop with no coin in (--watch FF8000-FF8007, pictures every 250 frames): the board's start steps 2 to 10 and ends
 // at frame 874 (Champion Edition's steps); 2 the introduction and the title (the title from FF8004 = 8), 4 and 8 a fade, 0A the demonstration (the
 // player select and a fight the computer plays for both), 0C to 12 the rankings, then 0 again
@@ -224,14 +253,32 @@ inline constexpr bool kBoardInSources = false;
 
 // Objects by what they are (object dumps through fights): 01 player 1, 02 player 2, 0A the shadows, 0C the bars, 0D the
 // score, the clock and the round's words, 0B, 0E and 0F the sparks of hits and what is thrown, 1A-1F the stage's pieces
+// (the fighters' sets are not only 01 and 02: a fighter's colours go by its place in the game's tables, and the Ball battle
+// had 02, 04, 07, 08 and 10 for player 1 and 01 and 05 for player 2. So the panel is told by its own sets, 00 (empty
+// entries), 0C and 0D, and everything below the stage's pieces that is not that is the fighters', their sparks and what
+// they throw: widescreen moves those with the view, and the picture without the panel (Port::Framed) keeps them)
 inline bool IsFighter(uint16_t attributes) {
     const unsigned set = attributes & 0x1F;
-    return set == 0x01 || set == 0x02;
+    return set != 0x00 && set != 0x0C && set != 0x0D && set < 0x1A;
 }
 inline bool IsStagePiece(uint16_t attributes) {
     return (attributes & 0x1F) >= 0x1A;
 }
 inline constexpr unsigned kShadowSet = 0x0A, kSparkSet = 0x0E;
 inline constexpr uint32_t kPlayerSets[2] = {1u << 1, 1u << 2};
+
+// The characters a player can choose: the eight world warriors (the four bosses are the computer's alone; battle.cpp)
+#define SSF2T_FAMILY_CHOOSABLE 8
+
+// The Ball battle's court, each stage's side (games/ssf2t/src/widescreen.cpp; by kStage): the classic stages' planes
+// end sooner than Super Turbo's on E. Honda's and M. Bison's (black past 128), the rest as Super Turbo's
+#define SSF2T_FAMILY_COURT_SIDES {128, 128, 144, 192, 128, 128, 192, 192, 128, 160, 96, 192}
+// ... but a CPS-1 places its objects across in 512 columns only (games/ssf2t/src/widescreen.cpp, kCourtMost): the
+// court is the widescreen picture, 64 a side, on every stage, or the fighters went undrawn in its outer columns
+#define SSF2T_FAMILY_COURT_MOST 64
+
+// The Ball battle's hit sounds (games/ssf2t/src/court.cpp): light, medium, hard, specials and supers as hard ones
+// (queued as the training's dummy was hit by each button, against the strength the hit leaves at the victim's +4C)
+#define SSF2T_FAMILY_HIT_SOUNDS {0x002B, 0x002C, 0x002A, 0x002A, 0x002A}
 
 } // namespace ssf2t::family

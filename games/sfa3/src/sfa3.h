@@ -149,10 +149,10 @@ constexpr uint32_t kJumpWay = 0x3C;    // byte: a jump's way (1 forward, FF back
 // up 0x70000 as it leaves the floor, less 0x5000 a step; 01B0C4 flies by them)
 constexpr uint32_t kSpeedX = 0x40, kSpeedY = 0x44, kPullX = 0x48, kPullY = 0x4C;
 // byte: how a hit has it reel, by the hit's reaction kReaction (028BE6); 8 a knock-down (the table at 0292A0: its steps,
-// +07, 2 flying, 6 landing, 8 lying while +DF counts down, 0A getting up), 4 hit in the air (028F02), 0C stunned (its time
+// +07, 2 flying, 6 landing, 8 lying while +DF counts down, 0A getting up), 4 hit in the air (028F02), 6 hit up into the air (02B330 lets it recover there, as 8 while flying), 0C stunned (its time
 // the word +3A: 0299EE; the knock-down that stuns goes on to it from its end, 0297D4)
 constexpr uint32_t kReelKind = 0x54;
-constexpr uint8_t kReelKnockedDown = 8, kReelInAir = 4, kReelStunned = 0x0C;
+constexpr uint8_t kReelKnockedDown = 8, kReelInAir = 4, kReelJuggled = 6, kReelStunned = 0x0C;
 constexpr uint32_t kReaction = 0x55;   // byte: the last hit's reaction, read as the reeling begins (028BE6; FF guarded, 0D a sweep's
                                        // knock-down, 12 knocked down into the air, as a knock-out is)
 constexpr uint32_t kHalfWidth = 0xA6;  // word: half the player's width (what the picture's edges keep in: 02ADC4)
@@ -172,6 +172,11 @@ constexpr uint32_t kCustomCombo = 0xB9, kCustomComboTime = 0xBA;
 // The stun (023C30, in a hit's landing): what has built up, how much stuns the player (40 at first, 5 more after
 // each stun), the frames until it drains again (0xB4 after a hit: 0232B2), and set while stunned
 constexpr uint32_t kStun = 0x2CC, kStunMost = 0x2CD, kStunTimer = 0x2CB, kStunned = 0x2CE; // bytes
+// The guard gauge (bytes): its size, and what guarding has taken of it (023A5E adds each guarded hit's, 027E10 takes it
+// back down a step at a time; past the size, a guard crush, 023A66). A crush (029024) and an Alpha counter (02EE72)
+// make the size smaller, to 0x10 at least; the round's start sets it by the character (02BE1A).
+constexpr uint32_t kGuardSize = 0x24C, kGuardTaken = 0x24D;
+constexpr uint32_t kIsm = 0x132; // byte: the ism (0 X, 1 V, 2 A)
 // The animations of the player's character: four lists of word offsets to the frames (the setting up of a character
 // makes them; 02A708 takes from the first, 02A758 the second, 02A75E the third, the reelings', 02A710 the fourth, the
 // attacks': unless +EB is set, it first takes the attack's +23E and +293 from the character's table, by its ism, in the

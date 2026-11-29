@@ -80,7 +80,11 @@ script and hit box script for `sfa3` (peon2/fbneo-training-mode) named some firs
   buttons).
 - **Quick rise** 029884 (a person's player, 027CAE): two kicks newly pressed while the knock-down's flight (02020202) is
   under 0x50 above the floor, not in the X-ism, not stunned, and not after a hit that forbids it (+258: sweeps and the
-  like). **Tech** 029D08: within 8 steps of being thrown, back or forward with two punches or two kicks (+29B). Throws are
+  like). **Counter hits** 023DD2 (from the hit, 023330): the one hit caught in an attack (+A9 set, +C7 not negative)
+  gets +26C, read for an eighth more damage (0240C6), a quarter more stun (023C40) and its reeling, and the word A5-5CBE
+  (the hit spark, 024612; no combo scaling, 0243C8); 0244A8 then takes the attacker's damage modifier (+294, by the
+  table at 0244E2: twice, a quarter more, a half more) in place of the one hit's. The dummy's "Counter hits" takes that
+  way for every hit on player 2 (in the training movie, hits of 16 take 18). **Tech** 029D08: within 8 steps of being thrown, back or forward with two punches or two kicks (+29B). Throws are
   forward or back with two punches; **the throw test** 02E3FE takes a box of the thrower's attack table (each
   character's own code gives its number: Ryu's 4D) and tests it against the other's push box.
 - **Camera**: record FF8280 (+20/+24 where it is to be, +50/+54 its shake, +40-+46 its ends, 256 to 640 across), copies
@@ -125,6 +129,23 @@ The toolkit's session (`fight/session.h`) and its aids, with this game's facts i
   02000E) and hits player 1 nine times where it was hit twice; teched throws took 5 where they took 20; quick rise: 3
   rises from the 3 knock-downs that allow one, in 20,000 frames of made-up attacks; mashing: a stun of 136 frames took
   55. "Played by the game" sets +125.
+- Guarding: stands unless the attack's entry (+15) says a standing guard cannot take it and a crouching one can (a
+  low). Hits reach the session from 0240D2 (TakeDamage), for the combo readout and "after a hit". Checked with
+  scripted strings (walk in, standing jab, 45 frames on a crouching short, every 135 frames; and a frame trap of two
+  crouching shorts 24 frames apart, every 200): Always guarded 24 jabs standing and 24 lows crouching; After a hit
+  let every jab land and guarded 23 of 23 lows (and in the trap: 17 first lows land, 17 second guarded); First hit
+  only the reverse; Standing only let all 24 lows through; Crouching only guarded every low (a jab misses a
+  crouching Ken).
+- Infinite guard gauge: +24D (what guarding has taken, 023A5E; drained a step at a time by 027E10; past the size +24C a
+  crush, 023A66) kept at 0, and +24C kept at the largest seen for the character and ism (a crush, 029024, and an Alpha
+  counter, 02EE72, make it smaller). Checked: 37 heavy attacks guarded in a row; off, three crushes took the bar from 60
+  to 16 and 10 attacks landed after them; on, none, and the bar stayed at 60.
+- Air recovery (02B330, called in reels 6 and 8 while flying): two punches, kept at +27A once pressed, taken when the
+  attacker's move is over (02BB5A clears the victim's +26A/+26B) and the player is high enough (0x30 neutral, 0x10
+  with the stick held); a juggle (reel 6) only while still going up. The stick (+37D, 02B4BC) sets the flight: neutral
+  keeps the hit's speed across, forward 1.0 across and 4.0 up, back 3.0 across and 6.0 up. Checked from a savestate
+  before a standing medium punch hit a jumping dummy: off, no recovery; neutral lands 47 px on; forward is hit again
+  by the next punch; back lands 98 px on.
 
 ## Alternative modes and the tag team battle
 

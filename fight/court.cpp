@@ -785,9 +785,12 @@ void RegisterPage(const char *modes, void (*start)(Machine &machine), const std:
                              "The whole court always, or close in on the play (both fighters and the ball, closer as they come "
                              "together, out to the whole court as they part).",
                              0, {"Whole court", "Follow the play"}});
-    // (the Display page's own widescreen: the same setting, here too because the court is so much better for it)
-    game.features.push_back({"widescreen", kCourt, "Widescreen (recommended)",
-                             "The court shown 16:9, not 4:3: more of it at once. The same as the Display page's Widescreen.", 0});
+    // (widescreen for the Ball battle alone: the court is so much better for it; the Display page's Widescreen is left as
+    // it is, and comes back when the Ball battle ends: Widescreen below)
+    game.features.push_back({"court_wide", kCourt, "Widescreen (recommended)",
+                             "The court shown 16:9, not 4:3: more of it at once. For the Ball battle only: the game's own "
+                             "Widescreen (the Display tab's) is as it was when the Ball battle ends.",
+                             kFeatureEnhanced});
     game.features.push_back({"court_one", kCourt, "Fighter 1", "Player 1's fighter: someone at random, or this one.", 0, fighters});
     game.features.push_back({"court_two", kCourt, "Fighter 2", "Player 2's (or the CPU's) fighter: someone at random, or this one.", 0, fighters});
     // (the fighters' rows and the stage are this game's own: the collection's launcher is not to set another game's)
@@ -818,6 +821,8 @@ Reaction ReactionWanted(int side, int &away) {
 }
 
 void Begin(int cameraX, int cameraY, int left, int right, int points, bool computer, int level) {
+    cameraX += d.pictureLeft; // (the camera in the court's terms: Description::pictureLeft, cameraHeight)
+    cameraY = d.cameraHeight ? d.cameraHeight(cameraY) : cameraY;
     const uint32_t random = g.random;
     g = {};
     g.random = random * 2654435761u + 1;
@@ -878,6 +883,8 @@ void Frame(Machine &machine, std::vector<HudLine> &lines, std::vector<HudBox> &b
         return;
     }
     g_frames = static_cast<int>(machine.frame);
+    cameraX += d.pictureLeft; // (the camera in the court's terms: Description::pictureLeft, cameraHeight)
+    cameraY = d.cameraHeight ? d.cameraHeight(cameraY) : cameraY;
     // (the picture being made shows the ball where it was a frame ago, as it shows the fighters)
     Draw(boxes, cameraX, cameraY);
     g.cameraX = cameraX;
@@ -987,6 +994,26 @@ void Again() {
 
 void End() {
     g.phase = kOff;
+    Widescreen(false);
+}
+
+namespace {
+    int g_wideBefore = -1; // (the game's Widescreen while a Ball battle has its own: put back when it ends; -1: none)
+}
+
+void Widescreen(bool inCourt) {
+    if (inCourt) {
+        if (g_wideBefore < 0) {
+            g_wideBefore = FeatureSetting("widescreen");
+        }
+        const int want = FeatureOn("court_wide") ? 1 : 0;
+        if (FeatureSetting("widescreen") != want) {
+            SetFeatureForNow("widescreen", want); // (for now: settings.ini keeps the game's own)
+        }
+    } else if (g_wideBefore >= 0) {
+        SetFeatureForNow("widescreen", g_wideBefore);
+        g_wideBefore = -1;
+    }
 }
 
 void State(Archive &ar) {

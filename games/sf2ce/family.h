@@ -23,9 +23,13 @@ inline constexpr Place kPlaceList[] = {
     {0x002EE2, 0x0022D8}, // an instruction, 12 on alike
     {0x002F50, 0x002346}, // an instruction, 15 on alike
     {0x0043F4, 0x003224}, // keeping a player inside the picture (clr.b 0x48(a6) first: no tests of +19D, +1F5) by hand
+    {0x004634, 0x00335C}, // the throw test where its ways in meet (move.b 0x281(a6),...; tst.b 0x191(a6)) (the court) by hand
+    {0x0047D0, 0x003492}, // the throw test's no (moveq #0,d0; rts) (the court) by hand
     {0x00490A, 0x003810}, // sub.w d4,0x2A(a3), a throw's damage at once (after its tst.b 9D4) by hand
     {0x0049B0, 0x003512}, // moved as the code before or after it, 6 on alike
     {0x004A58, 0x0035AC}, // move.w d4,0x78(a3), a throw's damage put by (after bsr 3626) by hand
+    {0x004BDA, 0x000000}, // none: a classic throw's damage has no random part by hand
+    {0x004BDC, 0x000000}, // none: a classic throw's damage has no random part by hand
     {0x00502A, 0x00394C}, // a place the code names so (1/1)
     {0x008FFC, 0x000000}, // none: the Board page is the DIP switches (game.cfg) by hand
     {0x00D69C, 0x00796A}, // moved as the code before or after it, 9 on alike
@@ -46,9 +50,12 @@ inline constexpr Place kPlaceList[] = {
     {0x078052, 0x037A26}, // an instruction, 2 on alike
     {0x078270, 0x037CC2}, // an instruction, 3 on alike
     {0x0782D4, 0x037D14}, // an instruction, 4 on alike
+    {0x07AC78, 0x039CF0}, // the hit looked for at the end of the step (cmpi.b #2,2(a6); tst.b 0x49(a6)) (the court) by hand
     {0x07BB82, 0x03A5A8}, // an instruction, 6 on alike
     {0x07BC12, 0x03A612}, // an instruction, 9 on alike
     {0x07D6F4, 0x03BD90}, // an instruction, 1 on alike
+    {0x07E274, 0x000000}, // none: the computer throws through the same test (the court) by hand
+    {0x07E36A, 0x000000}, // none: as above (the court) by hand
     {0x07E36E, 0x03C714}, // an instruction, 4 on alike
     {0x07F1C6, 0x03D0C4}, // the stun's most: the word of cmpi.w #$1F,0x5E(a6) at 03D0C2 (a fixed 1F) by hand
     {0x090F6A, 0x045E1E}, // Vega's jump to the wall (the same code, found by its instructions) by hand
@@ -58,6 +65,15 @@ inline constexpr Place kPlaceList[] = {
     {0x0BE678, 0x095042}, // clr.b 0x71(a2), where that hit's ways meet by hand
     {0x0BEBA6, 0x0951D2}, // sub.w d6,0x2A(a2), a thrown thing's damage (portmap took the player's) by hand
     {0x0BEBDA, 0x0951E6}, // where that hit's ways meet by hand
+    {0x0BEE72, 0x095574}, // moveq #1,d6 after a hit's random part is added (0BEE40's code alike) by hand
+    {0x0BEE74, 0x095576}, // mulu d6,d5 after it, where both ways meet by hand
+    {0x0BEED8, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BEF66, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BEF7C, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BEF82, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BEF88, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BEF8A, 0x000000}, // none: the classic guard decision goes by a table of rows (family.h, kGuardRows) by hand
+    {0x0BF662, 0x09626A}, // the players pushed apart (its clr.w; lea of player 1) (the court) by hand
     {0x0CC4E4, 0x09C77C}, // the same entry of a jump table, 1 on alike
     {0x0CC630, 0x09C880}, // the camera's place up (tests ACE and ACC: no flag of its own first) by hand
     {0x0CCC5C, 0x09CDC2}, // where the code calls or jumps to it (1/1), not its first instruction's place
@@ -92,6 +108,7 @@ inline constexpr Place kPlaceList[] = {
     {0xFF8DD2, 0xFF8AC2}, // a variable the code names so (13/17)
     {0xFF8DDC, 0xFF8ACC}, // a variable the code names so (3/3)
     {0xFF8DDE, 0xFF8ACE}, // a variable the code names so (4/4)
+    {0xFF8DEE, 0x000000}, // none: no first attack (the court) by hand
     {0xFF8ECE, 0xFF8BBE}, // a variable the code names so (3/3)
     {0xFF8ED4, 0xFF8BC4}, // a variable the code names so (15/16)
     {0xFF8ED8, 0xFF8BC8}, // a variable the code names so (9/10)
@@ -131,6 +148,7 @@ inline std::vector<cps2recomp::Song> Songs() {
         {0x7E, "chunli_later", "Chun-Li's stage, faster (a fighter's health low)"},
         {0x7F, "zangief_later", "Zangief's stage, faster (a fighter's health low)"},
         {0x80, "dhalsim_later", "Dhalsim's stage, faster (a fighter's health low)"},
+        {0x84, "bison_later", "M. Bison's stage, faster (a fighter's health low)"},
         {0x81, "balrog_later", "Balrog's stage, faster (a fighter's health low)"},
         {0x82, "vega_later", "Vega's stage, faster (a fighter's health low)"},
         {0x83, "sagat_later", "Sagat's stage, faster (a fighter's health low)"},
@@ -196,6 +214,17 @@ inline constexpr uint32_t kThrownToo = 0, kSeenAsOther = 0, kNotKeptIn = 0, kCle
 // none kept in the record (the set-up's +273, 2, is the sign then)
 inline constexpr uint32_t kPlanTable = 0x1E0;
 
+// The box tables' kinds (src/ssf2t.h's kTable...: head +0, body +2, legs +4 in every game): an attack's and the pushing
+// box's places in the tables, and the bytes of an attack box (this game's hit test, 096126 and 096190: an attack's
+// table at +8, twelve bytes a box, the pushing box's at +A)
+inline constexpr uint32_t kTableAttack = 0x8, kTablePush = 0xA, kAttackBoxSize = 0x0C;
+
+// The guard decision as a hit lands (src/guard.cpp): a table of rows by the guarding pose, at 09567C (read at 09562C).
+// Super Turbo's kind of it goes by the attack's +0B through the table's routines (the bytes of the table:
+// kGuardTypeBytes, 0 for none); the classic games' by the attack's +07 through a row of bytes for each guarding pose
+// (kGuardRows: where the rows' table is, 0 for none)
+inline constexpr uint32_t kGuardTypeBytes = 0, kGuardRows = 0x09567C;
+
 // The loop with no coin in (--watch FF8000-FF8007, pictures every 250 frames): the board's start steps 2 to 10 and ends
 // at frame 857; 2 the introduction and the title (the title from FF8004 = 8), 4 and 8 a fade, 0A the demonstration (the
 // player select and a fight the computer plays for both), 0C to 12 the rankings, then 0 again
@@ -234,14 +263,29 @@ inline constexpr bool kBoardInSources = false;
 
 // Objects by what they are (object dumps through fights): 01 player 1, 02 player 2, 0A the shadows, 0C the bars, 0D the
 // score, the clock and the round's words, 0B, 0E and 0F the sparks of hits and what is thrown, 1A-1F the stage's pieces
+// (the fighters' sets are not only 01 and 02: a fighter's colours go by its place in the game's tables, and the Ball battle
+// had 02, 04, 07, 08 and 10 for player 1 and 01 and 05 for player 2. So the panel is told by its own sets, 00 (empty
+// entries), 0C and 0D, and everything below the stage's pieces that is not that is the fighters', their sparks and what
+// they throw: widescreen moves those with the view, and the picture without the panel (Port::Framed) keeps them)
 inline bool IsFighter(uint16_t attributes) {
     const unsigned set = attributes & 0x1F;
-    return set == 0x01 || set == 0x02;
+    return set != 0x00 && set != 0x0C && set != 0x0D && set < 0x1A;
 }
 inline bool IsStagePiece(uint16_t attributes) {
     return (attributes & 0x1F) >= 0x1A;
 }
 inline constexpr unsigned kShadowSet = 0x0A, kSparkSet = 0x0E;
 inline constexpr uint32_t kPlayerSets[2] = {1u << 1, 1u << 2};
+
+// The Ball battle's court, each stage's side (games/ssf2t/src/widescreen.cpp; by kStage): the classic stages' planes
+// end sooner than Super Turbo's on E. Honda's and M. Bison's (black past 128), the rest as Super Turbo's
+#define SSF2T_FAMILY_COURT_SIDES {128, 128, 144, 192, 128, 128, 192, 192, 128, 160, 96, 192}
+// ... but a CPS-1 places its objects across in 512 columns only (games/ssf2t/src/widescreen.cpp, kCourtMost): the
+// court is the widescreen picture, 64 a side, on every stage, or the fighters went undrawn in its outer columns
+#define SSF2T_FAMILY_COURT_MOST 64
+
+// The Ball battle's hit sounds (games/ssf2t/src/court.cpp): light, medium, hard, specials and supers as hard ones
+// (queued as the training's dummy was hit by each button, against the strength the hit leaves at the victim's +4C)
+#define SSF2T_FAMILY_HIT_SOUNDS {0x002B, 0x002C, 0x002A, 0x002A, 0x002A}
 
 } // namespace ssf2t::family

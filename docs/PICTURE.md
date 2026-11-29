@@ -32,8 +32,7 @@ The picture through one of RetroArch's shaders, by
 a light CRT; scanlines light, strong, as an OSSC draws them, or dark; or xBRZ and ScaleFX to smooth the pixels'
 edges (the Display page's **Shader**). **Your own** takes any RetroArch slang preset (`.slangp`) you put in a
 `shaders` folder beside the game's settings, with the files it names (a few need a newer OpenGL than macOS has; Linux and Windows have it).
-Under Shader on the launcher's Features page, **In the game's menu** → **Choose** keeps the in-game menu's list to
-your favourites. Zoomed in, the camera closes in on the shaded picture, scanlines and all, as on a monitor. The menu is drawn over the picture without the shader. A shader that cannot be made leaves the
+Zoomed in, the camera closes in on the shaded picture, scanlines and all, as on a monitor. The menu is drawn over the picture without the shader. A shader that cannot be made leaves the
 picture as it was.
 
 | | | |
@@ -43,44 +42,35 @@ picture as it was.
 
 ## Arcade monitor
 
-For a CRT driven at arcade rates (CRT Emudriver on Windows, or a custom resolution elsewhere). Set on the launcher's
-Features page, under **Arcade monitor**; the in-game menu (Display > Arcade monitor) can only turn these back off, so a
-mode the monitor can't take is never chosen while playing.
+For a CRT of 15 kHz: an arcade monitor, or a TV through an RGB or component converter. On Windows that's
+[CRT Emudriver](http://geedorah.com/eiusdemmodi/forum/viewtopic.php?id=295) with EDID emulation on the CRT's output, and
+nothing else: no modes to install with VMMaker. Elsewhere, a desktop of 15 kHz on that screen. Set on the launcher's
+Settings page, under **Arcade monitor**; the in-game menu (Display > Arcade monitor) can only turn it back off, so a mode
+the monitor can't take is never chosen while playing.
 
-- **Full screen resolution**: *384 x 224* switches the screen, in full screen, to exactly the board's resolution and
-  fills it pixel for pixel. *Super resolution* switches it to a mode of the board's 224 lines and 1920 columns or more
-  (CRT Emudriver's 2560 x 224, say) and stretches the picture across it: the lines one for one, and the columns, many
-  screen columns to each, blended by the monitor itself so that every column comes out the same width, which a
-  graphics card can't do at 384. Where the screen has no super resolution of 224 lines (some cards' sets go no lower
-  than 240p), one of 240 lines is used instead, 2560 x 240 say: the picture's 224 lines one for one in its middle, 8
-  black lines above and below, never stretched. Either way only a mode of exactly 224 lines (or, for a super
-  resolution, 240) at the refresh nearest the board's 59.64 Hz (within 5 Hz) is used; if the screen doesn't list one, full screen stays at its own resolution, and the
-  log says so. Turn Widescreen off with it. A vertical game is shown as the board sends it, for a monitor turned on
-  its side.
-- **Screen**: which screen the game opens on and goes full screen on (the main one, or the second, third or fourth in
-  the order the system lists them).
-- **Keep the board's pace**: off (the default), in full screen at an arcade resolution the game runs one frame per
-  screen refresh, each shown as the screen refreshes, instead of on the board's 59.64 Hz clock. The modes a system
-  lists seldom run at exactly that rate (most CRT Emudriver modes run at 59.98 or 60 Hz), and on the board's clock
-  such a mode shows a frame twice every few seconds (a hitch in a scroll) and tears; synced, it never does, and the
-  game runs 0.6% faster at 60 Hz. On: the board's clock, each picture shown as soon as it's made. Online, always the
-  board's pace. The log says the screen's measured rate every ten seconds.
-- **Make the mode at the board's rate** (Windows): with 384 x 224 or Super resolution, full screen has
-  [Switchres](https://github.com/antonioginer/switchres) (GroovyMAME's) make that mode at exactly 59.637 Hz and
-  switch the screen to it (CRT Emudriver's custom modes), instead of taking the nearest mode the system lists (most
-  run at 59.98 or 60 Hz). The game then plays at the board's own speed when synced to the screen, and on the board's
-  pace never shows a frame twice. The desktop's mode comes back when the game ends. If Switchres can't make it, the
-  listed mode is used, and the log says why.
-- **Monitor**: the monitor whose ranges Switchres keeps to (its presets): Arcade 15 kHz, Generic 15 kHz (a TV or
-  consumer CRT), NTSC TV, PAL TV, Arcade 15/25 kHz, Arcade 15/25/31 kHz, Arcade 31 kHz. A mode outside a monitor's
-  ranges can harm it: choose the one it is.
-- **The frame delay**: synced to the screen, each frame's controls are read and its picture made as late before the
-  screen's refresh as it can be, rather than just after the one before: the longest a frame has taken lately, and a
-  margin, before the refresh (wider after a refresh is missed, narrower again in time). That takes most of the wait
-  for the refresh out of the controls' lag. It needs the system to say when the screen refreshes, so it is on Windows
-  only for now; the log's "sync to the screen" line says the delay and how many refreshes were missed.
-- **Compact menu**: the in-game menu in small letters with its rows close together, so a page fits in 224 lines. It
-  is on by itself in full screen at an arcade resolution.
+- **CRT output**: *TV* or *Arcade monitor* (the ranges the mode is made within: Switchres's `generic_15` for a consumer
+  TV, `arcade_15` for a standard-resolution arcade monitor). The game goes full screen on the CRT:
+  - On Windows, [Switchres](https://github.com/antonioginer/switchres) (GroovyMAME's) makes a super resolution of the
+    board's lines at exactly the board's rate when the game starts, 2560 x 224 at 59.637 Hz, adds it to the driver's
+    modes, and switches the CRT to it; at the end the desktop's mode comes back and the mode is taken out again. The
+    lines are one for one, and the monitor blends the 2560 columns so each of the board's 384 comes out the same width,
+    which a graphics card can't do at 384. Where the card can't make that, 384 x 224.
+  - Where Switchres can't (another system, or a driver that won't take new modes), a mode the system lists: a super
+    resolution of the board's lines (or of 240 lines, the picture in the middle), else 384 x 224, within 5 Hz of the
+    board's rate; else the CRT's desktop as it is, the picture scaled into it.
+  - In such a mode the game runs one frame for each of the screen's refreshes, with a frame delay: each frame's controls
+    read and its picture made as late before the refresh as it can be (Windows; the log's "sync to the screen" line
+    says the delay and the rate measured). Online, always the board's own clock.
+  - The in-game menu is drawn compact on it, so a page fits in 224 lines. A vertical game is shown as the board sends
+    it, for a monitor turned on its side. Turn Widescreen off with it.
+- **CRT picture** (in the menu, Display > Arcade monitor; Windows, with the CRT output on): the picture's size and place
+  on the CRT, set on the CRT itself. A test grid takes the game's place, its very edges marked: the d-pad (or the
+  arrows) moves the picture, the shoulders (or Q and E) make it narrower or wider, X (or Delete) puts it back to 0, A
+  (or Enter) keeps it and B (or Esc) puts back what it was. It changes the mode's own timings, as GroovyMAME's geometry
+  does, so the picture is never scaled; the mode is made again once you stop pressing, which takes a second or two.
+  Kept for every game on the computer (`crt.ini` in recomp's own folder), the other recomp ports too.
+- **CRT screen**: *Auto* finds the CRT: the screen whose desktop has 576 lines or fewer (480i, say), else the main one.
+  Or the main screen, or the second, third or fourth in the order the system lists them.
 
 ## The camera's zoom
 

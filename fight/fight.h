@@ -165,6 +165,7 @@ enum : uint16_t {
     kStickUp = 1 << 3,
     kSticks = 0x0F,
     kButtons = 0x3F0,
+    kPanelCoin = 1 << 11, // (machine.h's kCoin)
 };
 // What is held as players write it: the stick as a number on a keypad (5 in the middle, 6 forward, 4 back,
 // 2 down...; `facingLeft` turns it so that 6 is always towards the way the player faces), then the buttons
@@ -231,7 +232,7 @@ private:
 // The features a dummy is worked by, with the names every port gives them (Register puts them in the game's
 // list, under the category "Dummy"): what it does left alone (one of stand, crouch, jump, record, replay,
 // replay any), the recording slot, guarding, what it does while guarding, answering with the recording, and the
-// game's own choices (`guardActions`, `heldAction`, `getUp`).
+// game's own choices (`guardActions`, `heldAction`, `getUp`, `airRecovery`).
 struct DummyOptions {
     // What it can do while guarding a hit (beyond nothing): a name, its description's words, and what it holds at
     // each frame of guarding (from 0), given the stick's "towards the attacker" and "away" bits
@@ -248,6 +249,10 @@ struct DummyOptions {
     // Ways to get up after a knock-down (beyond where it fell): a name, and what is held at each frame of lying
     std::vector<Action> getUp;
     const char *getUpWords = "How player 2 gets up after being knocked down.";
+    // Ways to recover in the air after being hit there (beyond not recovering), if the game has it: a name, and what
+    // is held at each frame of the juggle (DummyView::juggled). "At random" picks one of them, or none, per juggle.
+    std::vector<Action> airRecovery;
+    const char *airRecoveryWords = "How player 2 recovers in the air after being hit there.";
     int downAfter = 34; // frames of reeling after which the dummy is taken to be knocked down
 };
 void RegisterDummy(const DummyOptions &options);
@@ -263,6 +268,8 @@ struct DummyView {
     // Knocked down: when the game's sources can tell (knowsDown), from the game's own state; otherwise taken to be
     // reeling for longer than DummyOptions::downAfter
     bool knowsDown = false, down = false;
+    // Hit into the air, in a reaction the game lets a player recover from in the air (DummyOptions::airRecovery)
+    bool juggled = false;
 };
 
 class Dummy {
@@ -282,6 +289,7 @@ public:
     static constexpr size_t kRecordingMost = 20 * 60;
     static constexpr int kReplayPause = 60;
     static constexpr int kGuardAfterHit = 90;
+    static constexpr int kFirstHitQuiet = 60; // "first hit only": a second of nothing before it guards again
 
 private:
     struct State {
@@ -293,9 +301,10 @@ private:
         Doing was = Doing::Free;
         int32_t stunFrames = 0;
         bool inRange = false, guardThis = false;
+        int32_t sinceGuarded = 1 << 20, sinceHurt = 1 << 20; // frames since it last reeled from a guarded hit, a hit
         uint32_t random = 0x2545F491;
         // (what "at random" chose: the action while this guarding lasts, the escape from this throw, the way up)
-        int32_t guardPick = 0, getUpPick = 0;
+        int32_t guardPick = 0, getUpPick = 0, airPick = 0, juggledFrames = 0;
         bool techPick = false, down = false;
     } m_g;
     std::vector<uint16_t> m_recordings[kSlots];
@@ -303,6 +312,16 @@ private:
     std::vector<uint16_t> &Slot();
     bool StartReplay(bool any);
     uint16_t Turned(uint16_t held, bool onRight) const;
+    // Player 1's Coin as the dummy's record and replay keys ("Coin records and replays"): tapped twice, record; once,
+    // replay (or, recording or replaying, stop). Not part of the state: it only switches features, which run-ahead's
+    // frames leave alone (it does nothing in them), as the menu does.
+    void CoinKeys(uint16_t &one, bool fighting);
+    struct Taps {
+        bool held = false;
+        int count = 0, since = 0;
+        const char *before = nullptr; // the dummy's way before the keys switched it (nullptr: none of them)
+    } m_taps;
+    static constexpr int kTapWindow = 15; // frames a second tap may follow the first in
 };
 
 // --- boxes ---

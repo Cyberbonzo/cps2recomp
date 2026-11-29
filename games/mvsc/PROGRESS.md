@@ -189,6 +189,94 @@ is FF4000 here), and the players' records 0x20 further on from +0x250 (health +2
 Facts were confirmed with the help of the FBNeo training mode's scripts (peon2/fbneo-training-mode: `games/mvsc`,
 `hitboxes/marvel-hitboxes.lua`), each found again here; no code was taken.
 
+## The training dummy, stun, damage and the ring out's coach (2026-11-27)
+
+Hooks only, as Alpha 3's (`src/training.cpp`, `src/guard.cpp`, `src/battle.cpp`); no routine rewritten. Found by
+`--trace` and `--watch-writes` over scripted fights from a training save state (Ryu against Spider-Man), and the
+listing.
+
+- **Reading the panel while reeling**: a record reads its controls only while its own master or held in a throw;
+  in a hit's reel (+06 0C) nothing pressed counts. The reel ends on its own: a timer (+BC, from the hit's +F5, 0110D0
+  on) gives the character back its control in the air (+B0 1E) once it falls fast enough. So the game has **no air
+  recovery input** to give the dummy (the control comes back by itself after a launcher or a juggle), and no rolls
+  or quick rise after a knock-down: lying (+B0 2E) lasts 7 frames and getting up (22) 25, and pressing changes that by a
+  frame at most (0147BC counts presses down from +CB, which 00FE78 sets to 100 as it lies down). Not offered.
+- **Throw techs**: thrown, a record's +06 is 8 (01880E) and +B0 34. While it is held, 018B78 and 018BE2 (the
+  thrower's character and throw, +A8 and +E4, through the table at 0EA1B4, say which throws can be teched) take a
+  person's stick held left or right with a medium or strong punch or kick newly pressed (+D6 & 3, +DA & 0660; the
+  computer's at random, 0EB10C), late in the throw: the two fly apart (+B0 3E) and nothing is taken. Checked: ten
+  throws, Off 10 hit for 16, Always 10 teched, At random 5 and 5; a single press, or the stick and button held, never
+  teched.
+- **Guarding**: a character holding back guards (+B0 24, its posture +B4 0 standing, 2 crouching; 26 in the air) when
+  0173E6 says something of the other side's attacks: the other side's list at FFDDBA/FFDDB6 (player 2's guard) or
+  FFDDBE/FFDDB8, any record of it with +64's top bits 80 or on. When a hit lands on a guard (01BAB8) the hit's entry
+  (0E68AE by the attacker's +52, 0x20 bytes by its +80) byte +4 says how: low nybble 0 either way, 2 not crouching (an
+  overhead: Ryu's jumping attacks), 4 not standing (a low: his crouching kicks and sweep), bit 3 no guard. The
+  dummy's guard takes both (`guard.cpp`). Checked over six tries each (Ryu: standing jab, crouching short, sweep,
+  jumping roundhouse): Always guarded the jump-in standing and the short and sweep crouching (the jab misses a
+  crouching Spider-Man); Standing only let the lows through; Crouching only the jump-in; After a hit and Off let all
+  land.
+- **Played by the game**: the records' +03 (1 a person, 0 the computer, 01367E) of player 2's point character and
+  partner set to 0. A side whose first record says the computer plays it counts down a continue on the panel
+  (023F96, the side's place: 02439A on), so in training that routine is passed by for player 2 while the feature is on.
+  Seen: Spider-Man walked, jumped and attacked, Ryu's health 0x90 to 0x60 in 800 frames; the panel as a person's.
+- **Stun**: +C9 the stun left (the character's own whole, a word by +52 at 0E7CD6: 0x50 for most), +CA a timer set to
+  60 at every hit after which it comes back whole (00D7E8). A hit whose entry's byte +6 is not 0 takes 0 to 2 at random
+  (0E7D04), and one more when player 2's side hits player 1's (01B842: the attacker's side number is where it starts),
+  never past 1 at once unless it is 1 already. At 0 the hit's reaction is 6 (01AA96): thrown high into the air, the
+  character's own again on the way down, the stun whole again. There is no dizzy to mash out of, so no "mashes out
+  of stun". The readout shows the stun taken against the whole while it is not whole.
+- **Damage's random part**: 01C952 scales a hit's damage by a number from a row of 32 (by the entry's byte +1,
+  0E960A on: 28 to 38 of 32) picked by the random number (01C9B2), multiplied at 01C9C0. Fixed damage puts the row's
+  average there (the random number still drawn). Checked: thirty standing forwards, 9 and 6 every time with it, 5 now
+  and then in place of 6 without.
+- **The ring out's coach** (`battle.cpp`: `canAct`, `difficultyNow` FFF956, `attackComing` the guard test above, and a
+  new `throwReach` of 72: two characters standing together are 60 to 68 apart here, where the toolkit's 50 suits Street
+  Fighter's). With `CPS2RECOMP_BATTLE_LOG`: the computer walked player 1 to an end and threw from its own corner over
+  its head (player 1 thrown from 574 to 300 from its end); over three runs of player 1 pressing forward with an attack,
+  player 1 went over an end each time (at 907, 698 and 4,204 frames of fighting) and the computer never, where origin/main's
+  computer went over twice in one of the same runs.
+
+## Ball battle (2026-11-27)
+
+The toolkit's ball game (`fight/court.h`, docs/COURT.md) on hooks only (`src/court.cpp`), as Alpha 3's. Found with
+`MVSC_COURT_LOG=1` (each attack's entry as it comes out, the sounds queued, the characters' +06/+B0 as they change),
+`--watch-writes` and RAM dumps over CPU-against-CPU court games, and the listing.
+
+- **A hit, as the game makes it**: the hit test (0D710E, 0D719E; 0D7270 for a record) leaves the victim's +87 (which of
+  its four boxes, 1-4), +88 (the record whose attack it was), +A2 (the box's number); then 0D6ED2 goes over the four
+  records and calls 01A8C6 for each with +87 set (A6 the victim, A4 the attacker), which takes the attack's entry at
+  01A934 (0E68AE by the attacker's +52, +81 = the attacker's +80, 0x20 bytes) into +8C. The victim's +A4 is just its
+  opponent, set at the round's start (012E76). So the ball's hit is put in at 0D6EDA (+87 2, +88 the other side's
+  character on point) and its entry swapped at 01A952 for Ryu's (0F1544: standing light, medium, hard punch 00-02; his
+  sweep 0B, reaction 08, for a knock-down). Seen: the victim goes to +06 0C, +B0 36 (reeling), and the sweep's trips it
+  (`CPS2RECOMP_COURT_SHOT=300,60,10,0.5`). Both sides take the entry's hitstop (+85, 01A96E); the attacker gets its own
+  back at 0D6E9E.
+- **Guarding**: 01A9F4 (0171EC, then 01BAB8/01BAA0) guards only a character already in its guard (+B0 24/26), begun as
+  an attack list said something was coming (017294); a character holding back with only the ball coming walks back. A
+  ball the court has guarded goes to 01AA08 (the guard, 01B990) at once: +B0 24 after.
+- **Strength**: the entry's +0D, low two bits (0, 1, 2 for light, medium, hard in every character's first twelve, its
+  standing and crouching punches and kicks; Strider's have bit 3 set besides; 3 most specials). A button's attack is
+  +B0 28 (on the floor or jumping), a special 2A, a thrown thing 2C. A super: the gauge's levels (+274) going down.
+- **Sounds** (the queue, FF27D8): the ball's hits with Ryu's entries queued 0104, 0105, 0106 (punches) and 0108-010A
+  (kicks) for player 1's side, 0504-050A for player 2's.
+- **First attack**: 01D11C (from 01AA68), FF4011 0 until a round's first hit, then the hitting side with bit 7; setting
+  it says FIRST ATTACK, so 01D12A goes on at 01D180 on the court.
+- **The push**: 013758 pushes the four pairs of records (FF40C8/CC against FF40D0/D4) through 0137CE; on the court the
+  two on point are kept to their halves and it goes on at 01378C. **Throws**: 0186E6 (D0 0 no: 01870E), the test 0182F0
+  and the air throws (02052C, 020546) go by. Command grabs go to 0187CA or 018928 from the characters' own code, not
+  through it; the halves keep the two at least 76 apart.
+- **Tags, the special partner, Duo Team Attacks**: all chords matched by 01A0C2 (D0 the buttons; the tag's 0440 at 019456
+  and 019526, 0196F0's, the special partner's 0220 at 0195CE); the court's hook says no to 0440 and 0220. Checked: HP + HK
+  and MP + MK pressed every 50 frames over 1,400 frames of a court game, FF40C8-FF40D7 (the records on point) never
+  written after the round's start.
+- **The panel**: ThePanel, and the faces beside the bars, in the fighters' own colour sets (tiles 16EC0-16EFF, at y 30).
+- **The court's width**: the shared widescreen (fight/marvel.cpp) with the court's side (Engine::courtSide). The game
+  draws a stage's scroll screens only as far as its camera needs; a camera put at the right end for two frames, then the
+  left (0: the modes' camera place -1 is "none"), then the middle has it draw them (Onslaught's city's top corners and
+  the canyon's lower corners black otherwise, at 64 as at 192). Judged by eye from the court's pictures at 16-192 a side
+  (`MVSC_COURT_SIDE`), with and without (`MVSC_COURT_NO_SWEEP`): 64, 80, 192, 192, 192, 192, 16, 32, 32, 64.
+
 ## The checks
 
 (2026-10-28, all on the Mac.)

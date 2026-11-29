@@ -9,12 +9,13 @@ Street Fighter II X: Grand Master Challenge* in Japan) for macOS, Linux (Steam D
 static recompilation. It is made from the Japanese 940223 revision, the one Super Turbo is played on in tournaments
 and online.
 
-It has everything the other fighting games here have: a full **training mode** (hit boxes, frame data and a frame
-meter, input display, combo and stun readouts, a dummy that records, replays and guards), the **alternative modes**
-(attract mode, the stage and model viewers, survival, endless battle, ring out, a tag team battle), **widescreen**, **custom colours**
-with a colour editor, the **hidden characters** with no code (Akuma and the old versions), and the features every
-game shares: free play, straight to the title, the board's operator settings, cheats, save states, run-ahead, the
-board's speed, a custom soundtrack.
+It has everything the other fighting games here have: a full **training mode** (hit boxes and throw range, frame
+data and a frame meter, input display, combo and stun readouts, fixed damage, a dummy that records, replays and
+guards high or low as each attack needs, softens throws, mashes out of stun or is played by the game's own computer
+player), the **alternative modes** (attract mode, the stage and model viewers, survival, endless battle, ring out, a
+tag team battle), **widescreen**, **custom colours** with a colour editor, the **hidden characters** with no code
+(Akuma and the old versions), and the features every game shares: free play, straight to the title, the board's
+operator settings, cheats, save states, run-ahead, the board's speed, a custom soundtrack.
 
 > **Beta.** The game plays from start to ending and its code is checked instruction by instruction, but it has
 > been played on few machines and controllers yet. Expect rough edges, and please
@@ -95,12 +96,14 @@ the page holds the aids below.
 | Feature | What it does |
 | --- | --- |
 | Hit boxes | The boxes the game itself tests: where a player can be hit (blue), attacks (red; orange for things thrown), pushing boxes (green) |
+| Throw range | The box in front of each player that the other has to be in for a throw, as the game tests it, and the other's place to be thrown by (a yellow bar) |
 | Frame data and frame meter | Startup, active and recovery of each move and the advantage after a hit or a guarded hit, counted in the game's own steps; a row of cells for each player, one a step; optionally every move written to `frame_data.csv` beside the settings |
 | Input display | What each player presses and for how long, in numpad notation from the player's side |
 | Combo readout | Hits and damage of a combo, the round's best |
 | Stun readout | How much stun each player has built up, against how much stuns them (more each time they have been stunned) |
+| Fixed damage | No random part in a hit's or a throw's damage, so a combo always does the same |
 | Health and gauge refills | Health comes back when a player has not been hit for a moment; both super combo gauges kept full |
-| The dummy | Stands, crouches, jumps; guards (always, after a hit, at random); records and replays in three slots (one, or any at random), and can answer with a recording after guarding or being hit |
+| The dummy | Stands, crouches, jumps; guards (always, after a hit, at random, the first hit only, standing only or crouching only; high or low by the game's own rule for each attack); softens throws; mashes out of stun; or is played by the game's own computer player. It records and replays in three slots (one, or any at random), and can answer with a recording after guarding or being hit, on the first frame it can act |
 | Start over | The round as it began, in the middle or a corner, sides swapped or not (Backspace, or a gamepad's left shoulder) |
 | Stage | Any of the sixteen stages, or the game's own choice |
 | Stop, step, slow | Stop the game, go on a frame at a time, or play at a half, a quarter or an eighth of the speed |
@@ -121,6 +124,7 @@ have. Each has a page with a Start row and its own choices, and runs until anoth
 | Endless battle | Two fighters the game plays, for as long as you like, with no clock, on one stage, on stages that fade one into another, or on a floor that scrolls through them all. Touch the controls to take a fighter over |
 | Ring out | No knock-outs. Knock your opponent over the end of the stage (it is flung into the air and falls through the floor), then jump down after it and land on the next stage. The CPU plays it as a ring out, not for damage: it walks you towards an end, knocks you over it when your back is to it, and keeps off its own end, getting out of a corner with a jump over you |
 | Tag team battle | Two teams of two or three, chosen on its page, all on one stage. Team 2 is the CPU (its difficulty chosen on the page), or player 2; with "Tag team" on the same page each fighter is a person's own: co-op (players 1 and 2 against the CPU's team) or 2 vs 2 for four players, a label under the bars saying who is on. **Tag style**, the default: each fighter keeps a bar of its own and you tag the next one in with a gamepad's left trigger (or Start) whenever yours can act: yours flies off the screen, and the next one jumps in from that side with a jump attack that can hit. When a bar empties, that fighter is knocked down and lies there for two seconds, not to be hit, and the next one jumps in; resting fighters get back some health, the super combo gauge carries over, the others' health is listed under the bars, one round decides it, and a time over goes to the team with more health in all. The CPU's team tags too, as a person would: when the one on is low and a partner has more (or has rested), best while you are down or far off, never in the middle of your combo. "Style: Knock-out" plays one fighter of each team at a time instead: the one knocked out is out and the next of that team comes on with a full bar, the winner staying on with the health it has left |
+| Ball battle | A ball game. A line splits the stage and each fighter keeps to a half; hit the big ball with your attacks (harder attacks send it faster, and where you strike it decides the angle: under it for a lob, over it for a spike) past the other fighter and off their end for a point. Three hits in a row make a power shot; the ball makes whoever it hits reel or fall unless they block, and the fighters can hit each other too (nobody loses health). First to 3, 5 or 10, against the CPU (easy, medium or hard) or player 2; the whole court in a 16:9 frame, or a camera that follows the play ([more](../../docs/COURT.md)) |
 
 ## Widescreen
 

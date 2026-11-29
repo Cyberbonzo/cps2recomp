@@ -749,7 +749,6 @@ namespace {
     // or a guard sends it over)
     constexpr int kNearEnd = 150;    // pixels from one's own end at which a fighter is to get out
     constexpr int kAtTheEnd = 100;   // pixels from the other's end at which that one can be knocked over it
-    constexpr int kClose = 50;       // pixels between the two at which a throw reaches
     constexpr int kOver = 110;       //   and over which a jump is too short to go over the other
     constexpr int kPlanMost = 120;   // frames, at most, of a plan
     Machine *g_machine = nullptr;    // (the port's, for the game's guard test)
@@ -787,7 +786,7 @@ namespace {
         const int opening = down || recovering ? Between(400, 900) : standing ? Between(100, 300) : 0;
         if (near && Part(1)) {
             // (out: a throw over one's head, a jump over, or a walk out of the end's way)
-            if (distance < kClose && !down && Chance(opening)) {
+            if (distance < d.throwReach && !down && Chance(opening)) {
                 SetPlan(side, kThrow, kPlanMost, 1);
             } else if (distance < kOver && Chance(opening)) {
                 SetPlan(side, kJumpOver, kPlanMost);
@@ -795,7 +794,7 @@ namespace {
                 SetPlan(side, kWalk, 24);
             }
         } else if (near) {
-        } else if (Part(2) && theirs < kAtTheEnd && distance < kClose && !down && Chance(opening)) {
+        } else if (Part(2) && theirs < kAtTheEnd && distance < d.throwReach && !down && Chance(opening)) {
             SetPlan(side, kThrow, kPlanMost, -1);
         } else if (Part(2) && theirs < kAtTheEnd && distance < 100 && recovering && Chance(opening)) {
             SetPlan(side, kSweep, kPlanMost);
@@ -1154,6 +1153,7 @@ namespace {
         Start(machine, Kind::RingOut);
     }
     void StartCourt(Machine &machine) {
+        court::Widescreen(true); // (from the character choice on, as the court will be)
         Start(machine, Kind::Court);
     }
     void StartVsCpu(Machine &machine) {
@@ -1819,6 +1819,7 @@ namespace {
                 HandOver();
             }
         } else if (g.kind == Kind::Court) {
+            court::Widescreen(true); // (the Ball battle's own, changed in the menu while it lasts)
             // (no knock-out: the ball decides; a game won is shown, then the next begins where they stand)
             if (g.phase == Phase::Fighting) {
                 court::Frame(machine, lines, boxes, CameraX(), CameraY(), SeenLeft(), SeenRight());
@@ -2343,7 +2344,7 @@ void battle::Register(const Description &description) {
         for (const std::string &number : numbers) {
             choices.push_back(number.c_str());
         }
-        game.features.push_back({"survival_best", kSurvival, "Best", "The most opponents beaten in one survival. (Left puts it back.)", 0, choices});
+        game.features.push_back({"survival_best", kSurvival, "Best", "The most opponents beaten in one survival: only beating it changes it.", 0, choices});
     }
     game.pages.push_back({kRingOut, kModes, "No health: knock your opponent over the end of the stage, and jump down to the next."});
     game.commands.push_back({"ringout_start", kRingOut, "Start",
@@ -2360,7 +2361,7 @@ void battle::Register(const Description &description) {
         for (const std::string &number : numbers) {
             choices.push_back(number.c_str());
         }
-        game.features.push_back({"ringout_best", kRingOut, "Best", "The most ring outs in one go. (Left puts it back.)", 0, choices});
+        game.features.push_back({"ringout_best", kRingOut, "Best", "The most ring outs in one go: only beating it changes it.", 0, choices});
     }
     if (court::Described()) {
         court::RegisterPage(kModes, StartCourt, d.fighterChoices); // (its stage: the menu's Stage page)

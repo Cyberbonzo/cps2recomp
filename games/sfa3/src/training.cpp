@@ -218,14 +218,31 @@ namespace {
         return text;
     }
 
-    // The game's own aid: the super combo gauge kept full (in a fight, and not while a V-ism custom combo goes on: its
-    // time runs down with the gauge, and it is filled again once the combo is over)
+    // The largest guard gauge seen for each character and ism: the size a round starts with, before a crush or an Alpha
+    // counter made it smaller (02BE1A sets it by the character; the ism changes it)
+    uint8_t g_guardSize[kCharacters][4] = {};
+
+    // The game's own aids: the super combo gauge kept full (in a fight, and not while a V-ism custom combo goes on: its
+    // time runs down with the gauge, and it is filled again once the combo is over); the guard gauge kept full, at the
+    // size the round began with
     void Hud(Machine &, std::vector<HudLine> &, std::vector<HudBox> &) {
         for (int n = 0; n < 2; n++) {
             const uint32_t player = Player(n);
             if (FeatureOn("gauge_refill") && Ram8(player + kState) == 2 && !Ram8(player + kCustomCombo) &&
                 Ram16(player + kSpecialGauge) < kSpecialGaugeFull) {
                 SetRam16(player + kSpecialGauge, kSpecialGaugeFull);
+            }
+            const uint8_t who = Ram8(player + kCharacter), ism = Ram8(player + kIsm) & 3;
+            if (Ram8(player + kState) != 2 || who >= kCharacters) {
+                continue;
+            }
+            uint8_t &size = g_guardSize[who][ism];
+            size = std::max(size, Ram8(player + kGuardSize));
+            if (FeatureOn("guard_refill")) {
+                SetRam8(player + kGuardTaken, 0);
+                if (Ram8(player + kGuardSize) < size) {
+                    SetRam8(player + kGuardSize, size);
+                }
             }
         }
     }
@@ -261,6 +278,14 @@ namespace {
         // (knocked down, or hit in the air and falling: both go through 02020202, where the quick rise is taken)
         const uint8_t kind = Ram8(Player(1) + kReelKind);
         view.down = Ram8(Player(1) + kControl) == kControlReeling && (kind == kReelKnockedDown || kind == kReelInAir);
+        // (the reels 02B330 lets a player recover from in the air: kind 6, and a knock-down while it flies, step 2)
+        view.juggled = Ram8(Player(1) + kControl) == kControlReeling &&
+                       (kind == kReelJuggled || (kind == kReelKnockedDown && Ram8(Player(1) + kActionStep) <= 2)) &&
+                       static_cast<int16_t>(Ram16(Player(1) + kY)) > static_cast<int16_t>(kGround);
+    }
+    // Recovering in the air: two punches every other frame (new presses), the stick held the way chosen
+    uint16_t AirRecovery(int frame, uint16_t way) {
+        return static_cast<uint16_t>(way | ((frame & 1) ? 0 : (kPunch1 | kPunch2)));
     }
     // Stunned, the dummy mashes: a new direction and a new button every frame (the stun, reel kind 0C, counts its time
     // down at +3A by what 02B56A counts of the stick and buttons as well as by one a step: 0299FE)
@@ -273,6 +298,88 @@ namespace {
             machine.players[1] = other ? static_cast<uint16_t>(kLeft | kPunch1) : static_cast<uint16_t>(kRight | kKick1);
         }
     }
+
+    // Counter hits. A hit that catches a player in an attack (its +A9 set, +C7 not negative) is a counter hit: 023DD2
+    // marks it (+26C, which the reeling and the damage go by: an eighth more, 0240C6; and the word at A5-5CBE, the
+    // hit spark's), and 0244A8 then takes the attacker's damage modifier (+294) in place of the one hit's.
+    // With "Counter hits" on Always, every hit on player 2 (the dummy) takes the counter hit's way, whatever it was
+    // doing; on At random, one hit in two does (the others as the game has them, a counter hit only when it was caught
+    // attacking), so a player can practise seeing the counter hit and confirming into the combo for it.
+    constexpr uint32_t kAttacking = 0xA9, kNoCounter = 0xC7, kCounterHit = 0x26C, kDamageModifier = 0x294;
+    constexpr uint32_t kCounterTest = 0x023DD2, kDamageModifiers = 0x0244A8;
+    constexpr int32_t kCounterSpark = -0x5CBE; // from A5
+    enum { kCounterOff, kCounterAlways, kCounterAtRandom }; // the feature's choices
+    constexpr uint32_t kGameRandom = 0xFF80AE; // the game's random number, a word (01BDA6 steps it)
+
+    // At random's pick for this hit: from the game's own memory only (its random number, the frames of the round's
+    // clock, both players' places to the fraction of a pixel), so a save state, the rewind and run-ahead pick the
+    // same again and the save state needs nothing more; mixed, so that a step of any of them changes the pick
+    bool CounterThisTime() {
+        uint32_t x = (static_cast<uint32_t>(Ram16(kGameRandom)) << 16) ^ Ram8(kClockFrames) ^
+                     Ram32(Player(0) + kX) ^ (Ram32(Player(1) + kX) * 0x9E3779B9u);
+        x ^= x >> 16;
+        x *= 0x7FEB352Du;
+        x ^= x >> 15;
+        x *= 0x846CA68Bu;
+        x ^= x >> 16;
+        return (x & 1) != 0;
+    }
+
+    bool CounterForced(M68K &c) {
+        if (PlayerOf(c.a[1]) != 1) {
+            return false;
+        }
+        switch (FeatureValue("dummy_counter_hit")) {
+        case kCounterAlways: return true;
+        case kCounterAtRandom: return CounterThisTime();
+        default: return false;
+        }
+    }
+
+    // 023DD2: is the hit on A1 a counter hit (D0 1, not zero; marked), or not (D0 0)
+    bool CounterTest(M68K &c) {
+        if (!CounterForced(c)) {
+            return false;
+        }
+        SetRam8((c.a[1] & 0xFFFFFF) + kCounterHit, 1);
+        SetRam16((c.a[5] + kCounterSpark) & 0xFFFFFF, 1);
+        c.d[0] = 1;
+        c.flagZ = false;
+        c.flagN = false;
+        Return(c);
+        return true;
+    }
+
+    // 0244A8: the damage D2 (a byte) by a damage modifier, none for an attack by a thrown object (A6's +8): the
+    // attacker's, A6, on a counter hit when it has one, or else the one hit's, A1. A modifier is 1 (twice the damage),
+    // 2 (a quarter more) or 3 (a half more), by the table at 0244E2.
+    bool DamageModifiers(M68K &c) {
+        if (!CounterForced(c)) {
+            return false;
+        }
+        c.d[0] = 0;
+        uint16_t damage = static_cast<uint16_t>(c.d[2] & 0xFF);
+        if (Mem8(c, (c.a[6] & 0xFFFFFF) + 8) == 0) {
+            uint8_t modifier = Mem8(c, (c.a[6] & 0xFFFFFF) + kDamageModifier);
+            if (modifier == 0) {
+                modifier = Ram8((c.a[1] & 0xFFFFFF) + kDamageModifier);
+            }
+            if (modifier > 3) {
+                return false; // (not one the table has: the game's own way)
+            }
+            if (modifier == 1) {
+                damage = static_cast<uint16_t>(damage << 1);
+                c.d[0] = 0x0A;
+            } else if (modifier >= 2) {
+                const uint16_t part = static_cast<uint16_t>(damage >> (modifier == 2 ? 2 : 1));
+                damage = static_cast<uint16_t>(damage + part);
+                c.d[0] = part;
+            }
+        }
+        SetLow16(c.d[2], damage);
+        Return(c);
+        return true;
+    }
 } // namespace
 
 // "Training mode" on the menu's Alternative modes page (modes.cpp)
@@ -284,6 +391,8 @@ void RegisterTraining() {
     Game &game = TheGame();
     AddHook(HookAt(kPlayerDispatch), "PlayerStep", PlayerStep);
     AddHook(HookAt(0x02E3FE), "ThrowTested", ThrowTested);
+    AddHook(HookAt(kCounterTest), "CounterTest", CounterTest);
+    AddHook(HookAt(kDamageModifiers), "DamageModifiers", DamageModifiers);
     session::Description d;
     d.player1 = kPlayer1;
     d.playerSize = kPlayerSize;
@@ -365,13 +474,29 @@ void RegisterTraining() {
     dummy.getUp.push_back({"Quick rise", [](int frame, uint16_t, uint16_t) -> uint16_t {
                                return (frame / 2) % 2 ? 0 : static_cast<uint16_t>(kKick1 | kKick2);
                            }});
+    // Recovering in the air (02B330, in reels 6 and 8 while flying): two punches pressed at once (or one after the
+    // other: +27A keeps it), high enough above the floor (0x30, or 0x10 with the stick held one way or the other);
+    // the stick then (02B4BC, +37D) has it come down straight, or drift one way or the other (02B412 on)
+    dummy.airRecovery.push_back({"Neutral", [](int frame, uint16_t, uint16_t) -> uint16_t { return AirRecovery(frame, 0); }});
+    dummy.airRecovery.push_back({"Forward", [](int frame, uint16_t towards, uint16_t) -> uint16_t { return AirRecovery(frame, towards); }});
+    dummy.airRecovery.push_back({"Back", [](int frame, uint16_t, uint16_t away) -> uint16_t { return AirRecovery(frame, away); }});
+    dummy.airRecoveryWords = "Hit into the air, player 2 recovers there (two punches at once) as soon as the game lets it: "
+                             "straight down, drifting towards player 1 or away; off; or any of those at random, per hit.";
     session::Register(d);
     // (after the session's own, so it follows "Health refills"; a training aid, as the session's are)
     game.features.push_back({"gauge_refill", modes::kTraining, "Gauge refills",
                              "Both players' super combo gauge kept full (every ism's), filled again after a custom combo."});
-    TrainingAids({"gauge_refill"});
+    game.features.push_back({"guard_refill", modes::kTraining, "Infinite guard gauge",
+                             "Both players' guard gauge kept full, so nobody's guard is crushed; and at the size the round "
+                             "began with (a guard crush or an Alpha counter makes it smaller)."});
+    TrainingAids({"gauge_refill", "guard_refill"});
     game.features.push_back({"dummy_stun_mash", "Dummy", "Mashes out of stun",
                              "Stunned, the dummy works the stick and the buttons as fast as it can, as a player does to get out sooner."});
+    game.features.push_back({"dummy_counter_hit", "Dummy", "Counter hits",
+                             "Hits on player 2 as counter hits, as if it had been caught starting an attack: the counter "
+                             "hit's damage, stun, spark and reeling. Always: every hit. At random: one hit in two, the "
+                             "others as the game has them, to practise seeing the counter hit and confirming into its combo.",
+                             0, {"Off", "Always", "At random"}});
     game.features.push_back({"dummy_computer", "Dummy", "Played by the game",
                              "Player 2 is the game's own computer player, as in a one-player game (at the board's difficulty "
                              "setting).",

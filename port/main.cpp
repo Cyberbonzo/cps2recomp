@@ -14,8 +14,10 @@
 #include "../runtime/board.h"
 #include "../fight/alternative.h"
 #include "../fight/battle.h"
+#include "../fight/court.h"
 #include "../fight/tag.h"
 #include "../fight/guest_stages.h"
+#include "../fight/session.h"
 #include "png_write.h"
 #include "../model/image_files.h"
 #include "present.h"
@@ -65,8 +67,10 @@ namespace {
     // Persistent online labels keep brighter ink than their backplates on busy stages.
     constexpr HudOpacity kOnlineHudOpacity[] = {{112, 232}, {64, 190}, {220, 255}};
     constexpr HudOpacity kSpectatingOpacity = {48, 110}; // (the spectator's label: there, but out of the way)
-    // The modes played online (battle::StartOnline), by number, and their pages' names
-    constexpr const char *kOnlineModes[] = {"Versus", "Ball battle", "Tag team battle"};
+    // The modes played online (battle::StartOnline; 3 the training session, session::StartSession), by number, and
+    // their pages' names
+    constexpr const char *kOnlineModes[] = {"Versus", "Ball battle", "Tag team battle", "Training"};
+    constexpr int kOnlineTraining = 3;
     const Feature *FindFeature(const std::string &name) {
         for (const Feature &feature : TheGame().features) {
             if (name == feature.name) {
@@ -76,18 +80,59 @@ namespace {
         return nullptr;
     }
     bool OnlineModeHere(int mode) {
-        return mode == 0 || (mode == 1 && FindFeature("court_points")) || (mode == 2 && FindFeature("team_size"));
+        return mode == 0 || (mode == 1 && FindFeature("court_points")) || (mode == 2 && FindFeature("team_size")) ||
+               (mode == kOnlineTraining && session::Described());
     }
-    // A player's own fighters' rows on the modes' pages (player 1's the host's, player 2's the other side's)
+    // A player's own fighters' rows on the modes' pages (the board's player 1's, or player 2's: the host's side, or the
+    // other side's, unless the host has swapped the sides)
     bool OwnRow(int player, const std::string &row) {
         return player == 0 ? row == "court_one" || row.rfind("team_1_", 0) == 0 : row == "court_two" || row.rfind("team_2_", 0) == 0;
     }
-    // A game with a mode to start online (the host's pause and the other player's Ready are for them)
+    // A game with a mode to start online (the host's pause in the menu is for them)
     bool ModesOnline() {
         return OnlineModeHere(1) || OnlineModeHere(2);
     }
-    // (the Ready row's place in Port::onlineRows: not one of the game's features)
-    constexpr const char *kReadyRow = "#ready";
+    // A mode's page, online as on the Alternative modes page: by mode (1 to 3), its name, which is its features' category
+    const char *OnlineModePage(int mode) {
+        return mode == 1 ? "Ball battle" : mode == 2 ? "Tag team battle" : mode == kOnlineTraining ? modes::kTraining : "";
+    }
+    // What a row of a mode's page is online (false: not shown, as player 2 is a person and the session is the host's
+    // to start): a player's own fighter (Pick: the side's, the other side's Fixed for them), how the court is looked at
+    // (Own), or the host's to choose for both (Host; Netplay's Shared has them so: the options, and Widescreen too, which
+    // is how much of the court both screens show and changes nothing the games play: the court's own width and the
+    // rewrites it runs are the same with it on or off)
+    bool OnlineModeRow(const Feature &feature, Port::OnlineRow &kind) {
+        const std::string name = feature.name;
+        if ((feature.flags & kFeatureSession) || name == "court_opponent" || name == "court_level" || name == "team_opponent" ||
+            name == "team_difficulty") {
+            return false;
+        }
+        kind = OwnRow(0, name) || OwnRow(1, name) ? Port::OnlineRow::Pick
+               : name == "court_camera"           ? Port::OnlineRow::Own
+                                                  : Port::OnlineRow::Host;
+        return true;
+    }
+    // The mode whose page a feature is on online (0: none)
+    int OnlineModeOf(const Feature &feature) {
+        for (const int mode : {1, 2, kOnlineTraining}) {
+            if (OnlineModeHere(mode) && feature.category == std::string(OnlineModePage(mode))) return mode;
+        }
+        return 0;
+    }
+    // Whether a "set" event may change the feature: one of the host's options of a mode's page
+    bool OnlineHostRow(const Feature *feature) {
+        Port::OnlineRow kind;
+        return feature && OnlineModeOf(*feature) && OnlineModeRow(*feature, kind) && kind == Port::OnlineRow::Host;
+    }
+    // The board's player at a side's first or second place in a match of `players` (-1: none; a side of one has no
+    // second): the game's own teams (TheGame().matchOwner: 2 vs 2 in either team order, 2 vs 1, 1 vs 2), or players 1
+    // and 3 against 2 and 4; in a match of two, player 1 against player 2
+    int SidePlayer(int side, int place, int players) {
+        const auto owner = TheGame().matchOwner;
+        const int player = players == 2 ? (place == 0 ? side : -1) : owner ? owner(side, place) : side + 2 * place;
+        if (player < 0 || player >= players || (place == 1 && player == SidePlayer(side, 0, players))) return -1;
+        return player;
+    }
 } // namespace
 
 namespace {
@@ -95,13 +140,14 @@ namespace {
 } // namespace
 
 namespace {
-    constexpr uint32_t kStateVersion = 14; // (5: the 68000's wait kept; 6: the custom soundtrack's place; 7: the board timing's palette copy;
+    constexpr uint32_t kStateVersion = 16; // (5: the 68000's wait kept; 6: the custom soundtrack's place; 7: the board timing's palette copy;
                                           // 8: widescreen's camera a frame ago; 9: a guest board's, runtime/guest.h;
                                           // 10: classic CPS-1 sound, machine/cps1_sound.h; 11: live tag swaps (upstream),
                                           // or MVC starting order/Cross Fever clock (the four-player preview);
                                           // 12: both branches combined; legacy MVC 11 parts are identified by their marks;
                                           // 13: either board DMA timing (upstream) or MVC partner-tag input edges (preview);
-                                          // 14: both layouts combined)
+                                          // 14: both layouts combined; 15: Marvel vs. Capcom's ball battle;
+                                          // 16: the camera and match the alternative modes want, fight/alternative.cpp)
 
     // (a path is UTF-8 text: by its wide name on Windows, where a folder with an accent is not in the system's code page)
     FILE *OpenFile(const std::string &path, const wchar_t *wideMode, const char *mode) {
@@ -622,8 +668,9 @@ void RegisterPortFeatures() {
     TheGame().features.push_back({"input_lag", "Display", "Input lag readout",
                                   "At the bottom of the picture: how many frames the game itself takes to show a press (found in a "
                                   "fight, by running the next frames with and without one), online the match's input delay, what "
-                                  "run-ahead takes off, the port's own time from the press to handing that frame to the screen, and "
-                                  "the sum. Your screen's own delay comes on top of it."});
+                                  "run-ahead takes off, the port's own time from the press to the screen's refresh that shows that "
+                                  "frame (with VSync on, full screen on Windows; else to handing the frame to the screen), and the "
+                                  "sum. Your screen's own delay comes on top of it."});
     // (online play's readout, each player's own: Port::Shown)
     TheGame().features.push_back({"online_ping", "Online", "Ping",
                                   "The host sees its highest estimated ping to a guest. A guest sees the estimate to the farthest player through the host.",
@@ -701,17 +748,14 @@ void RegisterPortFeatures() {
                                   "for the match. Choose Unlisted match to share the code privately. This row again stops hosting.",
                                   nullptr});
     // (names: shown unless hidden, whatever the preset, so a switch that hides them)
+    TheGame().features.push_back({"online_chat_size", "Online", "Chat text",
+                                  "The size of the chat's letters on the picture. Small fits about half as much again on a line; "
+                                  "a line too long for the picture goes on to the next either way.",
+                                  0, {"Normal", "Small"}});
     TheGame().features.push_back({"online_hide_names", "Online", "Hide names",
-                                  "During an online match, each player's name is under their life bar (the name each gave on "
-                                  "the launcher's Online page), and under it a win streak of two or more: this hides them.",
+                                  "During an online match, each player's name is along the top of the picture (the name each gave "
+                                  "on the launcher's Online page), with a win streak of two or more: this hides them.",
                                   0});
-    // (issue #363: under the life bars they can cover a game's second bars, Marvel vs. Capcom's partners)
-    TheGame().features.push_back({"online_names_place", "Online", "Names shown",
-                                  "Where the players' names and win streaks are during an online match: under each side's "
-                                  "life bar, or along the very top of the picture, each side's on one line, out of the way "
-                                  "of the bars and the score. In a fighting game's match of two the names are in the "
-                                  "score's strip at the top either way.",
-                                  0, {"Under the life bars", "At the top"}});
     TheGame().features.push_back({"online_delay", "Online", "Input delay",
                                   "During an online match, how many frames your own controls are held back, at the bottom of the "
                                   "picture (\"DELAY 2\"), and the other player's when theirs is not the same: each player chooses their own.",
@@ -751,64 +795,33 @@ void RegisterPortFeatures() {
     TheGame().features.push_back({"display_vsync", "Display", "VSync",
                                   "Each picture shown when the screen refreshes, so the picture never tears. The game keeps the "
                                   "board's pace (59.64 frames a second), so now and then a frame stays up for one more of the "
-                                  "screen's refreshes (on a 60 Hz screen, about every three seconds), and the controls can be a "
-                                  "frame later; on a screen slower than 60 Hz the game slows to it. Off: each picture shown as soon "
-                                  "as it's made.",
+                                  "screen's refreshes (on a 60 Hz screen, about every three seconds). Full screen on Windows, "
+                                  "each frame's controls are read as late before the refresh that shows it as the port can (a "
+                                  "frame delay), which takes most of the wait for the screen out of their lag; in a window and "
+                                  "elsewhere they can be a frame later. On a screen slower than 60 Hz the game slows to it. Off: "
+                                  "each picture shown as soon as it's made.",
                                   0});
     TheGame().features.push_back({"window_size", "Display", "Window size",
                                   "How large the window opens, in times the board's 224 lines (it can be made any size by "
                                   "dragging its edges; full screen is on the launcher's first page and F11).",
                                   0, {"3x", "2x", "4x", "5x", "6x"}});
-    // (crt_*: an arcade monitor. Resolution and Screen: frontend_sdl.cpp, set on the launcher (kFeatureLauncherOnly), so
-    // a mode the monitor may not take is never chosen in the menu while playing; Compact menu: recomp-common's
-    // Menu::SetCompact)
-    TheGame().features.push_back({"crt_resolution", "Arcade monitor", "Full screen resolution",
-                                  "For an arcade monitor (CRT Emudriver or a custom resolution). 384 x 224: full screen switches to "
-                                  "the board's own resolution, pixel for pixel. Super resolution: to one of its 224 lines and "
-                                  "1920 or more columns (2560 x 224, say), the picture stretched across; with none, one of 240 "
-                                  "lines (2560 x 240), the 224 in its middle. Only such a mode near "
-                                  "59.64 Hz is used; if there is none, full screen stays as it was. Set on the launcher.",
-                                  kFeatureLauncherOnly, {"Off", "384 x 224", "Super resolution"}});
-    TheGame().features.push_back({"crt_screen", "Arcade monitor", "Screen",
-                                  "Which screen the game opens on and goes full screen on, where there are several: the main "
-                                  "one or another, in the order the system lists them. One that isn't connected: the main. "
-                                  "Set on the launcher; the in-game menu can only put it back to the main one.",
-                                  kFeatureLauncherOnly, {"Main", "Second", "Third", "Fourth"}});
-    // (crt_switchres, crt_monitor: frontend_sdl.cpp's Arcade(), recomp-common's arcade_screen.h; only in a build with
-    // Switchres, Windows. Set on the launcher, as the resolution is: the monitor's ranges decide what modes it makes)
-    if (recomp::sdl::SwitchresBuilt()) {
-        TheGame().features.push_back({"crt_switchres", "Arcade monitor", "Make the mode at the board's rate",
-                                      "With 384 x 224 or Super resolution: full screen makes that mode at exactly the board's "
-                                      "59.637 Hz with Switchres (CRT Emudriver, as GroovyMAME does) and switches the screen to it, "
-                                      "so a game on the board's pace never shows a frame twice, and synced to the screen it plays "
-                                      "at the board's own speed. Back to the desktop's mode when the game ends. If it can't, a mode "
-                                      "the system lists, as without it. Set on the launcher.",
-                                      kFeatureLauncherOnly});
-        TheGame().features.push_back({"crt_monitor", "Arcade monitor", "Monitor",
-                                      "The monitor whose ranges Switchres keeps to in making a mode (its presets): Arcade 15 kHz "
-                                      "for a standard-resolution arcade monitor; Generic 15 kHz for a TV or a consumer CRT; NTSC "
-                                      "and PAL TVs; the 15/25 kHz and 15/25/31 kHz tri-sync arcade monitors; 31 kHz VGA arcade "
-                                      "monitors. Choose the one the monitor is: a mode outside its ranges can harm it. Set on the "
-                                      "launcher.",
-                                      kFeatureLauncherOnly,
-                                      {"Arcade 15 kHz", "Generic 15 kHz", "NTSC TV", "PAL TV", "Arcade 15/25 kHz", "Arcade 15/25/31 kHz",
-                                       "Arcade 31 kHz"}});
-    }
-    // (crt_board_pace: frontend_sdl.cpp. Off, the default: in an arcade mode the frames are paced by the screen's refresh,
-    // as a mode the system lists is seldom exactly the board's rate; on: by the board's clock, as in a window)
-    TheGame().features.push_back({"crt_board_pace", "Arcade monitor", "Keep the board's pace",
-                                  "In full screen at an arcade resolution the game is synced to the screen: one frame for each "
-                                  "of its refreshes, each shown as it refreshes, so a mode that isn't exactly the board's 59.64 Hz "
-                                  "(most run at 59.98 or 60) never shows a frame twice or tears; the game then runs at the "
-                                  "screen's rate (0.6% faster at 60 Hz, too little to notice). On: the board's own clock, each "
-                                  "picture shown as soon as it's made, as GroovyMAME does with a mode made at the exact rate. "
-                                  "Online, always the board's pace.",
-                                  0});
-    TheGame().features.push_back({"crt_compact_menu", "Arcade monitor", "Compact menu",
-                                  "The in-game menu in small letters with its rows close together, as suits a screen of few "
-                                  "lines (a small window, an arcade monitor): a page's rows all shown at once, none running "
-                                  "into the next. Off: compact only in full screen at an arcade resolution.",
-                                  0});
+    // (crt_output, crt_display: an arcade monitor or a TV of 15 kHz (frontend_sdl.cpp, recomp-common's arcade_screen.h),
+    // set on the launcher (kFeatureLauncherOnly), so a mode the monitor may not take is never chosen in the menu while
+    // playing. Everything else follows from them: full screen on that screen, a super resolution at the board's exact
+    // rate made by Switchres on Windows (no modes to install; else one the system lists, else the desktop's own), the
+    // frames synced to the screen, the menu compact)
+    // (crt_picture: frontend_sdl.cpp, recomp-common's crt_picture.h; only where Switchres made the mode)
+    TheGame().commands.push_back({"crt_picture", "Arcade monitor", "CRT picture",
+                                  "The picture's size and place on the CRT, set on the CRT itself: a test grid in place of the "
+                                  "game, the d-pad or the arrows moving it, the shoulders or Q and E making it narrower or wider "
+                                  "(the mode's own timings, never scaled). Kept for every game on this computer. Only with the "
+                                  "CRT output on, on Windows.",
+                                  nullptr});
+    static const std::string crtOutput = recomp::sdl::CrtOutputDescription({Video::kWidth, Video::kHeight, Machine::kFramesPerSecond});
+    TheGame().features.push_back({"crt_output", "Arcade monitor", "CRT output", crtOutput.c_str(),
+                                  kFeatureLauncherOnly, {std::begin(recomp::sdl::kCrtOutputNames), std::end(recomp::sdl::kCrtOutputNames)}});
+    TheGame().features.push_back({"crt_display", "Arcade monitor", "CRT screen", recomp::sdl::kCrtScreenDescription, kFeatureLauncherOnly,
+                                  {std::begin(recomp::sdl::kCrtScreenNames), std::end(recomp::sdl::kCrtScreenNames)}});
     // (sound_filter: port/sound_filter.h, in the frontend; only what is heard, so it is each player's own online)
     TheGame().features.push_back({"sound_filter", "Sound", "Sound filter",
                                   "Softens the board's sound: the sound chip's samples are played without smoothing, which "
@@ -837,23 +850,26 @@ bool Turned() {
     // (not on an arcade monitor: the picture as the board sends it, the monitor turned as a cabinet's is)
     return TheGame().vertical && FeatureValue("display_turn") == 0 && ArcadeResolution() == ArcadeMode::Off;
 }
+int CrtOutput() {
+    return std::clamp(FeatureValue("crt_output"), 0, 2);
+}
 ArcadeMode ArcadeResolution() {
-    return static_cast<ArcadeMode>(std::clamp(FeatureValue("crt_resolution"), 0, 2));
+    return CrtOutput() ? ArcadeMode::Super : ArcadeMode::Off; // (recomp::sdl::CrtMode, in the port's own enum)
 }
 int DisplayScreen() {
-    return std::clamp(FeatureValue("crt_screen"), 0, 3);
+    return recomp::sdl::CrtScreen(FeatureValue("crt_display"), CrtOutput());
 }
 bool SwitchresChosen() {
-    return recomp::sdl::SwitchresBuilt() && FeatureValue("crt_switchres") != 0;
+    return recomp::sdl::SwitchresBuilt() && CrtOutput() != 0;
 }
 int ArcadeMonitor() {
-    return std::clamp(FeatureValue("crt_monitor"), 0, recomp::sdl::kMonitorPresetCount - 1);
+    return recomp::sdl::CrtMonitorPreset(CrtOutput());
 }
 bool ArcadeSyncChosen() {
-    return FeatureValue("crt_board_pace") == 0;
+    return true; // (synced to the screen in an arcade mode: at the board's rate where Switchres made it)
 }
 bool CompactMenuChosen() {
-    return FeatureValue("crt_compact_menu") != 0;
+    return false; // (compact on the CRT itself, by itself)
 }
 void TurnPicture(const uint32_t *pixels, int across, std::vector<uint32_t> &out) {
     // (a quarter to the left: the picture's right edge becomes its top)
@@ -1398,6 +1414,7 @@ void Port::MenuAct(Menu::Action action) {
         menu.Close();
         return;
     case Menu::Action::Quit:
+        KeepPicture(); // (before the menu goes: the game's picture, not the menu's)
         quit = true;
         menu.Close();
         return;
@@ -1433,6 +1450,14 @@ void Port::RunCommand(size_t index) {
     const auto &commands = TheGame().commands;
     if (index < commands.size() && !strcmp(commands[index].name, "online_host")) {
         HostFromMenu();
+        return;
+    }
+    if (index < commands.size() && !strcmp(commands[index].name, "crt_picture")) {
+        if (recomp::sdl::SwitchresActive()) {
+            crtPictureAsked = true;
+        } else {
+            menu.Note(recomp::i18n::Tr("Only with the CRT output on, in full screen on the CRT, on Windows."));
+        }
         return;
     }
     if (index < commands.size() && !strcmp(commands[index].name, "scene_save")) {
@@ -1471,8 +1496,14 @@ void Port::RunCommand(size_t index) {
 }
 
 void Port::Key(char key, unsigned n) {
+    if (net && key == 'k' && n == kKeyRestart && session::InSession() && !net->Watching()) {
+        // (online, in a training session: Start over for both, at the place this player's stick chooses)
+        const int side = net->Player(net->Local(), 0);
+        net->Command("restart=" + std::to_string(session::RestartPlace(machine->players[side] & fight::kSticks)));
+        return;
+    }
     if (net && key != 'z' && key != 'm' && key != 'l' && key != 'y') {
-        return; // (online: only the leave question, and the zoom's, which does nothing: Zoom::Forbid)
+        return; // (online: only the leave question, the zoom's, which does nothing: Zoom::Forbid, and training's Start over)
     }
     switch (key) {
     case 'p':
@@ -1894,12 +1925,16 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
                 }
             }
             if (differ && !net->Watching()) delays += " (" + others + ")";
+            // (and RELAY, while a machine in the match is reached through the relay: a little slower than directly)
+            const char *relay = net->Relayed() ? "   RELAY" : "";
             if (FeatureOn("online_ping") && FeatureOn("online_delay")) {
-                snprintf(text, sizeof(text), "PING %d ms   %s", net->Ping(), delays.c_str());
+                snprintf(text, sizeof(text), "PING %d ms   %s%s", net->Ping(), delays.c_str(), relay);
             } else if (FeatureOn("online_ping")) {
-                snprintf(text, sizeof(text), "PING %d ms", net->Ping());
+                snprintf(text, sizeof(text), "PING %d ms%s", net->Ping(), relay);
             } else if (FeatureOn("online_delay")) {
-                snprintf(text, sizeof(text), "%s", delays.c_str());
+                snprintf(text, sizeof(text), "%s%s", delays.c_str(), relay);
+            } else if (*relay) {
+                snprintf(text, sizeof(text), "RELAY");
             }
         }
         if (*text) {
@@ -1963,7 +1998,7 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
         snprintf(text, sizeof(text), "%s  %d:%02d", recomp::Tr("RECORDING VIDEO"), seconds / 60, seconds % 60);
         status(text, said * 14);
     }
-    // (online: each player's name under their side's life bar, and under it a win streak of two or more)
+    // (online: each player's name along the top, on their side, and a win streak of two or more)
     if (net && !connecting) {
         const recomp::text::Canvas canvas{px, W, H};
         auto under = [&](int side, float y, const std::string &text, recomp::text::Color colour) {
@@ -2028,10 +2063,8 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
             }
             if (panels) panels->push_back({x0, 0, x1 - x0, 11});
         }
-        const bool atTop = FeatureValue("online_names_place") == 1;
-        // (each side's names, where the score's strip hasn't them, and its win streak)
+        // (each side's names, where the score's strip hasn't them, and its win streak: one line a side along the top)
         for (int side = 0; side < 2 && !hidden; side++) {
-            float y = static_cast<float>(TheGame().onlineNamesY);
             const bool showStreak = streak[side] >= 2 && !FeatureOn("online_hide_streak");
             std::vector<std::pair<std::string, bool>> lines; // (each line, and whether it is drawn bright)
             bool named = false;
@@ -2054,49 +2087,40 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
             if (showStreak) {
                 lines.push_back({"STREAK " + std::to_string(streak[side]), true});
             }
-            if (atTop) {
-                // One line a side along the top edge (in the first-to strip when there is one), each part in its colour
-                const size_t originalSize = lines.size();
-                const float gap = static_cast<float>(FitHudNames(lines, showStreak ? streak[side] : 0, room[side] - 14));
-                const bool streakBelow = lines.size() < originalSize;
-                if (streakBelow) under(side, 14, "W" + std::to_string(streak[side]), {255, 210, 80, 255});
-                float width = 0;
-                for (size_t n = 0; n < lines.size(); n++) {
-                    width += (n ? gap : 0) + recomp::text::TextWidth(lines[n].first.c_str(), 1);
-                }
-                if (lines.empty()) {
-                    continue;
-                }
-                float x = side == 0 ? 10.0f : W - 10.0f - width;
-                const float top = 2.0f;
-                canvas.Fill(x - 3, top - 2, width + 6, 12, {20, 22, 30, onlineOpacity.panel});
-                if (panels) {
-                    panels->push_back({static_cast<int>(x) - 3, static_cast<int>(top) - 2, static_cast<int>(width) + 7, 12});
-                }
-                for (size_t n = 0; n < lines.size(); n++) {
-                    const bool isStreak = showStreak && !streakBelow && n + 1 == lines.size();
-                    recomp::text::Color colour = isStreak ? recomp::text::Color{255, 210, 80, 255}
-                                                       : lines[n].second ? recomp::text::Color{255, 255, 255, 255}
-                                                                         : recomp::text::Color{150, 150, 160, 255};
-                    colour.a = onlineOpacity.ink;
-                    canvas.Text(x, top, 1, 0, colour, lines[n].first.c_str());
-                    x += recomp::text::TextWidth(lines[n].first.c_str(), 1) + gap;
-                }
+            // One line a side along the top edge (in the first-to strip when there is one), each part in its colour
+            const size_t originalSize = lines.size();
+            const float gap = static_cast<float>(FitHudNames(lines, showStreak ? streak[side] : 0, room[side] - 14));
+            const bool streakBelow = lines.size() < originalSize;
+            if (streakBelow) under(side, 14, "W" + std::to_string(streak[side]), {255, 210, 80, 255});
+            float width = 0;
+            for (size_t n = 0; n < lines.size(); n++) {
+                width += (n ? gap : 0) + recomp::text::TextWidth(lines[n].first.c_str(), 1);
+            }
+            if (lines.empty()) {
                 continue;
             }
+            float x = side == 0 ? 10.0f : W - 10.0f - width;
+            const float top = 2.0f;
+            canvas.Fill(x - 3, top - 2, width + 6, 12, {20, 22, 30, onlineOpacity.panel});
+            if (panels) {
+                panels->push_back({static_cast<int>(x) - 3, static_cast<int>(top) - 2, static_cast<int>(width) + 7, 12});
+            }
             for (size_t n = 0; n < lines.size(); n++) {
-                const bool isStreak = showStreak && n + 1 == lines.size();
-                under(side, y, lines[n].first, isStreak ? recomp::text::Color{255, 210, 80, 255}
-                                               : lines[n].second ? recomp::text::Color{255, 255, 255, 255}
-                                                                 : recomp::text::Color{150, 150, 160, 255});
-                y += 12;
+                const bool isStreak = showStreak && !streakBelow && n + 1 == lines.size();
+                recomp::text::Color colour = isStreak ? recomp::text::Color{255, 210, 80, 255}
+                                                   : lines[n].second ? recomp::text::Color{255, 255, 255, 255}
+                                                                     : recomp::text::Color{150, 150, 160, 255};
+                colour.a = onlineOpacity.ink;
+                canvas.Text(x, top, 1, 0, colour, lines[n].first.c_str());
+                x += recomp::text::TextWidth(lines[n].first.c_str(), 1) + gap;
             }
         }
         // The network readout (online_stats), at the top right under the score's strip, in the small letters: the ping and
         // its jitter, each machine's players with its input delay and run-ahead, and the last second's rollbacks
         if (notices && FeatureOn("online_stats") && !net->Watching() && !waiting) {
             std::vector<std::string> lines;
-            lines.push_back("PING " + std::to_string(net->Ping()) + " MS  JITTER " + std::to_string(net->Jitter()) + " MS");
+            lines.push_back("PING " + std::to_string(net->Ping()) + " MS  JITTER " + std::to_string(net->Jitter()) + " MS" +
+                            (net->Relayed() ? "  RELAY" : ""));
             for (int m = 0; m < net->Machines(); ++m) {
                 std::string who;
                 for (int person = 0; person < net->People(m); ++person) {
@@ -2124,14 +2148,45 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
         // The chat: its lines at the left, above the super gauges, the newest lowest, and the line being typed under them
         float y = H - 44.0f;
         if (bottomInset) y = std::min(y, static_cast<float>(H - 11 - bottomInset - said * 14));
-        auto line = [&](const std::string &text, recomp::text::Color colour) {
-            const float width = recomp::text::TextWidth(text.c_str(), 1);
-            canvas.Fill(7, y - 2, width + 6, 12, {20, 22, 30, 200});
-            canvas.Text(10, y, 1, 0, colour, text.c_str());
-            if (panels) {
-                panels->push_back({7, static_cast<int>(y) - 2, static_cast<int>(width) + 7, 12});
+        // (the letters: the usual, or the small ones, Chat text; a line too long for the picture, 4:3 above all, goes on
+        // to the next at a word, its first part highest: they are drawn going up)
+        const bool small = FeatureValue("online_chat_size") == 1;
+        const float step = small ? 9 : 12, chatRoom = static_cast<float>(W) - 26;
+        const auto widthOf = [&](const std::string &text) {
+            return small ? recomp::text::SmallTextWidth(text.c_str(), 1) : recomp::text::TextWidth(text.c_str(), 1);
+        };
+        auto one = [&](const std::string &text, recomp::text::Color colour) {
+            const float width = widthOf(text);
+            canvas.Fill(7, y - 2, width + 6, step, {20, 22, 30, 200});
+            if (small) {
+                canvas.SmallText(10, y, 1, colour, text.c_str());
+            } else {
+                canvas.Text(10, y, 1, 0, colour, text.c_str());
             }
-            y -= 12;
+            if (panels) {
+                panels->push_back({7, static_cast<int>(y) - 2, static_cast<int>(width) + 7, static_cast<int>(step)});
+            }
+            y -= step;
+        };
+        auto line = [&](const std::string &text, recomp::text::Color colour) {
+            std::vector<std::string> lines;
+            std::string rest = text;
+            while (widthOf(rest) > chatRoom && rest.size() > 1) {
+                size_t cut = rest.size();
+                while (cut > 1 && widthOf(rest.substr(0, cut)) > chatRoom) {
+                    cut--;
+                }
+                const size_t space = rest.rfind(' ', cut);
+                if (space != std::string::npos && space > cut / 2) {
+                    cut = space;
+                }
+                lines.push_back(rest.substr(0, cut));
+                rest = "  " + rest.substr(cut < rest.size() && rest[cut] == ' ' ? cut + 1 : cut); // (set in a little)
+            }
+            lines.push_back(rest);
+            for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+                one(*it, colour);
+            }
         };
         // (and under them, what the keys and buttons are: while a line is typed, and for a while as a match begins)
 #ifdef __ANDROID__
@@ -2148,8 +2203,27 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
         } else if (tick < chatHintUntil) {
             line(open, {170, 170, 170, 255});
         }
-        for (auto it = chat.rbegin(); it != chat.rend(); ++it) {
+        // (while a line is typed, the last ones said, those gone from the screen too: as Fightcade's chat)
+        const std::deque<ChatLine> &shown = typing ? chatHistory : chat;
+        for (auto it = shown.rbegin(); it != shown.rend(); ++it) {
             line(it->text, it->own ? recomp::text::Color{170, 200, 255, 255} : recomp::text::Color{255, 255, 255, 255});
+        }
+        // (the other player's menu open, the game paused for both meanwhile: OnlineSetupScan)
+        if (!net->Watching() && net->Players() == 2 && !waiting) {
+            const OnlineSetupState pause = OnlineSetupScan(UINT64_MAX);
+            const int other = 1 - net->Local();
+            if (other == 0 ? pause.hostPaused : pause.otherPaused) {
+                const std::string name = net->MachineName(other);
+                const std::string who = name.empty() ? (other == 0 ? recomp::Tr("The host") : recomp::Tr("The other player")) : name;
+                const std::string text = recomp::i18n::TrFormat("{} is changing their settings", {who});
+                const float width = recomp::text::TextWidth(text.c_str(), 1);
+                const float x = (W - width) / 2, top = H / 2.0f - 40;
+                canvas.Fill(x - 6, top - 4, width + 12, 16, {20, 22, 30, 235});
+                canvas.Text(x, top, 1, 0, {255, 210, 80, 255}, text.c_str());
+                if (panels) {
+                    panels->push_back({static_cast<int>(x) - 6, static_cast<int>(top) - 4, static_cast<int>(width) + 13, 16});
+                }
+            }
         }
     }
     // (online: the menu (Port::OpenOnlineMenu), in the middle, over the game, which goes on; the port's own, not the
@@ -2466,6 +2540,24 @@ std::string Port::PlayerFolder() const {
 
 std::string Port::StatePath(int slot) const {
     return PlayerFolder() + "state" + std::to_string(slot) + ".bin";
+}
+
+void Port::KeepPicture() {
+    // (a run of a few seconds at least, in a window: not a test's, nor a start that went straight back out)
+    if (opt.headless || frame < 600) {
+        return;
+    }
+    const int ticks = shotTicks;
+    shotTicks = 0;
+    shooting = true;
+    std::vector<uint32_t> shown;
+    Shown(shown);
+    shooting = false;
+    shotTicks = ticks;
+    const std::string path = PlayerFolder() + "picture.png";
+    if (!WritePng(path.c_str(), shown.data(), static_cast<uint32_t>(ShownWidth()), Video::kHeight)) {
+        fprintf(stderr, "picture: could not write %s\n", path.c_str());
+    }
 }
 
 bool Port::Screenshot() {
@@ -3261,6 +3353,19 @@ void Port::Step(const uint16_t *players) {
                          ? Machine::Panel{TheGame().panel, TheGame().panelLayers}
                          : Machine::Panel{};
     machine->RunFrame();
+    // (for tests, CPS2RECOMP_COURT_LOG=1: where the Ball battle is looked at through a frame (Port::Framed: the 4:3 picture of a
+    // wider court), the picture it is made from, the one without the panel, must have the fighters in it: how many pixels it
+    // differs in from the game's own picture, but for the panel's pixels; tools/check_online.sh)
+    if (static const bool log = getenv("CPS2RECOMP_COURT_LOG") != nullptr; log && cps2recomp::court::Playing() && machine->Unpanelled() && frame % 6 == 0) {
+        const uint32_t *apart = machine->Unpanelled(), *whole = machine->Picture();
+        const uint8_t *panel = machine->PanelPixels();
+        int differ = 0;
+        const size_t size = static_cast<size_t>(ShownWidth()) * Video::kHeight;
+        for (size_t n = 0; n < size; n++) {
+            differ += !(panel && panel[n]) && ((apart[n] ^ whole[n]) & 0xFFFFFF) != 0;
+        }
+        fprintf(stderr, "court framed picture differs in %d pixels from the game's\n", differ);
+    }
     if (opt.musicTest) {
         MusicTest();
     }
@@ -3591,7 +3696,7 @@ void Port::Say() {
     net->Say(line);
     const std::string name = net->Watching() ? net->OwnName() : net->MachineName(net->Local());
     if (line.find_first_not_of(' ') != std::string::npos) {
-        chat.push_back({(name.empty() ? "You" : name) + ": " + line.substr(0, Netplay::kChatMost), tick + kChatTicks, true});
+        AddChat((name.empty() ? "You" : name) + ": " + line.substr(0, Netplay::kChatMost), tick + kChatTicks, true);
     }
 }
 
@@ -3599,13 +3704,13 @@ void Port::HearChat() {
     for (const auto &[machine, line] : net->TakeHeard()) {
         if (machine < 0) { // (a spectator's: its name and the line, as said)
             fprintf(stderr, "online: chat: %s\n", line.c_str());
-            chat.push_back({line, tick + kChatTicks, false});
+            AddChat(line, tick + kChatTicks, false);
             continue;
         }
         const std::string name = net->MachineName(machine);
         fprintf(stderr, "online: chat: %s: %s\n", name.empty() ? "(no name)" : name.c_str(), line.c_str());
-        chat.push_back({(name.empty() ? (net->Machines() > 2 ? "Player " + std::to_string(net->Player(machine, 0) + 1) : "Them") : name) + ": " + line,
-                        tick + kChatTicks, false});
+        AddChat((name.empty() ? (net->Machines() > 2 ? "Player " + std::to_string(net->Player(machine, 0) + 1) : "Them") : name) + ": " + line,
+                        tick + kChatTicks, false);
     }
     while (!chat.empty() && (chat.size() > kChatLines || chat.front().until <= tick)) {
         chat.pop_front();
@@ -3763,6 +3868,7 @@ void Port::BackToSolo(bool stillHosting) {
     connecting = leaving = typing = false;
     rejoin.clear();
     chat.clear();
+    chatHistory.clear();
     for (const auto &[name, value] : ownFeatures) {
         SetFeatureForNow(name.c_str(), value);
     }
@@ -3799,67 +3905,51 @@ void Port::LeaveOnline() {
 }
 
 
-// The pause and the other player's Ready after the events of the frames before `before`: in each frame the host's
-// (its setup, then its mode, which starts if it is Versus or the other player is ready, ending the pause and the
-// Ready), then the other player's
+// The pause and the mode after the events of the frames before `before`: in each frame the host's mode and setup,
+// then the other player's setup. The host's menu pauses the game in a game with modes to start; the other player's
+// while a mode runs (not in Versus, where the menu goes on over the match)
 Port::OnlineSetupState Port::OnlineSetupScan(uint64_t before) const {
-    std::set<uint64_t> frames;
-    for (const auto *log : {&onlineSetupLog, &onlineModeLog, &onlineReadyLog}) {
-        for (auto it = log->begin(); it != log->end() && it->first < before; ++it) {
-            frames.insert(it->first);
-        }
-    }
+    const auto last = [before](const std::map<uint64_t, int> &log, int otherwise) {
+        const auto it = log.lower_bound(before);
+        return it == log.begin() ? otherwise : std::prev(it)->second;
+    };
     OnlineSetupState state;
-    uint64_t last = 0;
-    const bool modes = ModesOnline();
-    for (const uint64_t at : frames) {
-        if (state.paused) {
-            state.pausedFrames += at - last;
-        }
-        last = at;
-        if (const auto setup = onlineSetupLog.find(at); setup != onlineSetupLog.end()) {
-            state.paused = setup->second != 0;
-        }
-        if (const auto mode = onlineModeLog.find(at); mode != onlineModeLog.end() && (mode->second == 0 || !modes || state.ready)) {
-            state.paused = state.ready = false;
-        }
-        if (const auto ready = onlineReadyLog.find(at); ready != onlineReadyLog.end()) {
-            state.ready = ready->second != 0;
-        }
-    }
-    if (state.paused && before > last) {
-        state.pausedFrames += before - last;
-    }
+    state.mode = last(onlineModeLog, 0);
+    state.hostPaused = last(onlineSetupLog[0], 0) != 0 && (ModesOnline() || state.mode != 0);
+    state.otherPaused = last(onlineSetupLog[1], 0) != 0 && state.mode != 0;
     return state;
 }
 
 bool Port::OnlinePausedAt(uint64_t at) const {
-    return OnlineSetupScan(at + 1).paused;
+    return OnlineSetupScan(at + 1).Paused();
 }
 
-bool Port::OnlineOtherReady() const {
-    return OnlineSetupScan(UINT64_MAX).ready;
-}
-
-// Each tick of a match, the host's side: its match menu open is the pause for both, and a Start that waits for the
-// other player's Ready is sent once it has come (the menu closed gives it up)
+// Each tick of a match of two: this player's match menu open is the pause for both (OnlineSetupScan says when it
+// counts), and closed again after a change of the running mode's picks or options, that mode starts again for both
 void Port::OnlineSetupFrame() {
-    if (!net || connecting || net->Watching() || !net->Hosting() || net->Players() != 2 || !ModesOnline()) {
+    if (!net || connecting || net->Watching() || net->Players() != 2) {
         return;
     }
-    if (!menu.OnlineOpen()) {
-        onlinePendingMode = -1;
-    }
-    if (onlinePendingMode >= 0 && OnlineOtherReady()) {
-        const uint32_t seed = static_cast<uint32_t>(std::random_device()()) | 1;
-        net->Command("mode=" + std::to_string(onlinePendingMode) + ":" + std::to_string(seed));
-        onlinePendingMode = -1;
-        menu.Close();
-    }
-    const bool want = menu.OnlineOpen();
+    const OnlineSetupState now = OnlineSetupScan(UINT64_MAX);
+    const bool pauses = net->Hosting() ? ModesOnline() || now.mode != 0 : now.mode != 0;
+    const bool want = menu.OnlineOpen() && pauses;
     if (want != onlineSetupSent) {
         net->Command(want ? "setup=1" : "setup=0");
         onlineSetupSent = want;
+    }
+    if (!menu.OnlineOpen() && onlineChanged) {
+        onlineChanged = false;
+        if (now.mode == 1 || now.mode == 2) {
+            const uint32_t seed = static_cast<uint32_t>(std::random_device()()) | 1;
+            net->Command("again=" + std::to_string(seed));
+        }
+    }
+}
+
+void Port::OnlineOptionsBefore(uint64_t at) {
+    for (const auto &[row, log] : onlineOptionLog) {
+        const int value = log.Before({at, -1, 0});
+        if (FeatureSetting(row.c_str()) != value) SetFeatureForNow(row.c_str(), value);
     }
 }
 
@@ -3890,8 +3980,10 @@ void Port::OnlineReselectBoot() {
     }
 }
 
-void Port::OnlineEvent(int player, const std::string &text, uint64_t eventFrame) {
-    const uint64_t at = eventFrame; // (the frame the event is for: the pause's and Ready's logs keep it)
+// (player: the event's sender's machine, 0 the host's; side: the board's player that machine plays at the event's frame,
+// whose fighters' rows it picks: Swap sides moves them)
+void Port::OnlineEvent(int player, int side, const std::string &text, uint64_t eventFrame) {
+    const uint64_t at = eventFrame; // (the frame the event is for: the pause's and the mode's logs keep it)
     for (size_t place = 0; place < text.size();) {
         const OnlinePickHistory::Position position{eventFrame, player, place};
         const size_t comma = std::min(text.find(',', place), text.size());
@@ -3911,39 +4003,78 @@ void Port::OnlineEvent(int player, const std::string &text, uint64_t eventFrame)
                 onlineReselect = {};
                 onlineReselect.boot = 0;
             }
-        } else if (name == "setup" && player == 0) {
-            onlineSetupLog[at] = atoi(item.c_str() + eq + 1) != 0;
-        } else if (name == "ready" && player == 1) { // (the other player's: their Ready, Port::onlineReadyLog)
-            onlineReadyLog[at] = atoi(item.c_str() + eq + 1) != 0;
-            if (net && net->Local() == 1) {
-                onlineReadyMine = -1; // (its event has run: the log says it now)
+        } else if (name == "restart") {
+            // (either player's Start over in a training session: both machines at the place its sender chose)
+            const int place = atoi(item.c_str() + eq + 1);
+            if (session::StartOverAt(*machine, place)) {
+                fprintf(stderr, "online: training started over at frame %llu (place %d)\n", static_cast<unsigned long long>(at), place);
             }
+        } else if (name == "setup" && (player == 0 || player == 1)) {
+            const int open = atoi(item.c_str() + eq + 1) != 0;
+            const auto [entry, fresh] = onlineSetupLog[player].try_emplace(at, open);
+            entry->second = open;
+            if (fresh) {
+                fprintf(stderr, "online: player %d's menu %s at frame %llu\n", player + 1, open ? "opened" : "closed",
+                        static_cast<unsigned long long>(at));
+            }
+        } else if (name == "set" && player == 0) {
+            // (the host's option of a mode's page, for both from this frame on: OnlineOptionsBefore keeps it so)
+            const size_t colon = item.find(':', eq);
+            const std::string row = item.substr(eq + 1, colon == std::string::npos ? std::string::npos : colon - eq - 1);
+            const Feature *feature = FindFeature(row);
+            const int value = colon == std::string::npos ? -1 : atoi(item.c_str() + colon + 1);
+            if (OnlineHostRow(feature) && value >= 0 && value < static_cast<int>(std::max<size_t>(feature->choices.size(), 2))) {
+                onlineOptionLog.try_emplace(row, FeatureSetting(feature->name)).first->second.Record(position, value);
+                SetFeatureForNow(feature->name, value);
+                fprintf(stderr, "online: the host set %s=%d at frame %llu\n", row.c_str(), value, static_cast<unsigned long long>(at));
+            }
+        } else if (name == "again" && (player == 0 || player == 1)) {
+            // (a player changed the running mode's picks or options: it starts again for both, with them)
+            const auto it = onlineModeLog.upper_bound(at);
+            const int mode = it == onlineModeLog.begin() ? 0 : std::prev(it)->second;
+            if (mode != 1 && mode != 2) continue;
+            const uint32_t seed = static_cast<uint32_t>(strtoul(item.c_str() + eq + 1, nullptr, 10));
+            for (const auto &[row, log] : onlinePickLog) {
+                SetFeatureForNow(row.c_str(), log.Before(position));
+            }
+            fprintf(stderr, "online: mode %d started again at frame %llu\n", mode, static_cast<unsigned long long>(at));
+            battle::StartOnline(*machine, mode, seed);
         } else if (name == "mode" && player == 0) {
             const int mode = atoi(item.c_str() + eq + 1);
             if (!OnlineModeHere(mode)) continue;
             onlineModeLog[at] = mode;
-            if (mode != 0 && ModesOnline() && !OnlineSetupScan(at).ready) {
-                // (the other player not ready before this frame, on both sides alike: not started)
-                fprintf(stderr, "online: mode %d not started at frame %llu: the other player is not ready\n", mode,
-                        static_cast<unsigned long long>(at));
+            if (mode == kOnlineTraining) {
+                // (nothing to pick first: each player chooses their character in the game's own choice)
+                fprintf(stderr, "online: training session started at frame %llu\n", static_cast<unsigned long long>(at));
+                session::StartSession(*machine);
+                std::string options; // (the Training mode page's, the host's on both: Netplay's Shared)
+                for (const Feature &feature : TheGame().features) {
+                    if (feature.category == std::string(modes::kTraining) && FeatureValue(feature.name)) {
+                        options += (options.empty() ? "" : ",") + std::string(feature.name) + "=" + std::to_string(FeatureValue(feature.name));
+                    }
+                }
+                fprintf(stderr, "online: training options here: %s\n", options.empty() ? "none" : options.c_str());
                 continue;
+            }
+            if (mode == 0) {
+                SetFeature("training_mode", false); // (Back to Versus ends a training session too)
             }
             const size_t colon = item.find(':', eq);
             const uint32_t seed = colon == std::string::npos ? 1 : static_cast<uint32_t>(strtoul(item.c_str() + colon + 1, nullptr, 10));
             for (const auto &[row, log] : onlinePickLog) {
                 SetFeatureForNow(row.c_str(), log.Before(position));
             }
+            if (mode != 0) {
+                fprintf(stderr, "online: mode %d started at frame %llu\n", mode, static_cast<unsigned long long>(at));
+            }
             battle::StartOnline(*machine, mode, seed);
-        } else if (OwnRow(player, name)) {
+        } else if (OwnRow(side, name)) {
             const Feature *feature = FindFeature(name);
             const int value = atoi(item.c_str() + eq + 1);
             if (feature && value >= 0 && value < static_cast<int>(std::max<size_t>(feature->choices.size(), 2))) {
                 auto it = onlinePickLog.try_emplace(name, FeatureValue(feature->name)).first;
                 it->second.Record(position, value);
                 SetFeatureForNow(feature->name, value);
-                if (player == 1) {
-                    onlineReadyLog[at] = 0; // (a fighter changed: not ready until said again)
-                }
             }
         }
     }
@@ -3957,44 +4088,82 @@ void Port::OpenOnlineMenu() {
         return;
     }
     const int me = net->Local();
+    const bool host = net->Hosting(), two = net->Players() == 2;
+    const int running = OnlineSetupScan(UINT64_MAX).mode; // (the mode the host last started: 0 Versus)
     Menu::Online online;
-    onlineModes.clear();
+    onlineActions.clear();
     onlineRows.clear();
-    if (net->Players() == 2 && net->Hosting()) {
-        // (the host's: each mode this game has, a command that starts it for both, and Versus that ends it)
-        for (const int mode : {1, 2, 0}) {
-            if (!OnlineModeHere(mode) || (mode == 0 && onlineModes.empty())) {
-                continue;
-            }
-            onlineModes.push_back(mode);
-            online.commands.push_back({Menu::kOnlinePage, mode == 0 ? "Back to Versus" : std::string("Start ") + kOnlineModes[mode],
-                                       mode == 0 ? "Ends the mode for both players: the board starts again, and each presses Start to "
-                                                   "come back in."
-                                                 : std::string("Starts ") + kOnlineModes[mode] + " for both players once the other player "
-                                                   "has said Ready (until then it waits, the game paused), with your settings of its page "
-                                                   "from before the match, and each player's own picks below."});
-        }
+    onlineChanged = false;
+    auto start = [this](int mode) {
+        return [this, mode] {
+            onlineChanged = false; // (it starts with every pick as it is now)
+            const uint32_t seed = static_cast<uint32_t>(std::random_device()()) | 1;
+            net->Command("mode=" + std::to_string(mode) + ":" + std::to_string(seed));
+            menu.Close();
+        };
+    };
+    if (two && host && running != 0) {
+        // (the host's: Versus again, ending the mode for both)
+        onlineActions.push_back(start(0));
+        online.commands.push_back({Menu::kOnlinePage, "Back to Versus",
+                                   "Ends the mode for both players: the board starts again, and each presses Start to come back in."});
     }
-    onlineSeats.clear();
     if (net->CanSeat()) {
-        // (the host's, in a match of four: the people moved between the sides and partners, issue #448). Each is where
-        // the people now at players 1-4 go: the sides swapped, or the person at player 1 with each other partner
+        // (the host's: the people moved between the sides and partners, issue #448). Each move swaps the people at two
+        // places, or two pairs of places, of the game's teams (SidePlayer): in a match of four the sides swapped, or the
+        // left's first with each of the right's; in 2 vs 1 or 1 vs 2, who plays alone (the side of two stays the side
+        // of two: that is the Tag team setting) or which partner goes first; in a match of two, the sides
+        const int players = net->Players();
+        const int left = SidePlayer(0, 0, players), leftTwo = SidePlayer(0, 1, players);
+        const int right = SidePlayer(1, 0, players), rightTwo = SidePlayer(1, 1, players);
+        struct Move {
+            const char *what;
+            std::vector<std::pair<int, int>> swaps;
+        };
+        std::vector<Move> moves;
+        if (players == 2) {
+            moves = {{"Swap sides", {{left, right}}}};
+        } else if (players == 4) {
+            moves = {{"Swap sides", {{left, right}, {leftTwo, rightTwo}}},
+                     {"Change partners", {{leftTwo, right}}},
+                     {"Change partners", {{leftTwo, rightTwo}}}};
+        } else if (players == 3) {
+            const bool soloLeft = leftTwo < 0;
+            const int solo = soloLeft ? left : right, first = soloLeft ? right : left, second = soloLeft ? rightTwo : leftTwo;
+            moves = {{"Change teams", {{solo, first}}}, {"Change teams", {{solo, second}}}, {"Swap partners", {{first, second}}}};
+        }
         const Netplay::Layout now = net->SeatLayout();
-        static const int kMoves[3][4] = {{1, 0, 3, 2}, {0, 2, 1, 3}, {0, 1, 3, 2}};
-        static const char *const kWhat[3] = {"Swap sides", "Change partners", "Change partners"};
-        for (int n = 0; n < 3; ++n) {
+        const bool two = players == 2;
+        for (const Move &move : moves) {
+            int to[Machine::kMaxPlayers] = {0, 1, 2, 3};
+            bool valid = true;
+            for (const auto &[a, b] : move.swaps) {
+                valid = valid && a >= 0 && b >= 0;
+                if (valid) std::swap(to[a], to[b]);
+            }
+            if (!valid) continue;
             Netplay::Layout moved{};
             for (int m = 0; m < net->Machines(); ++m)
-                for (int person = 0; person < net->People(m); ++person) moved[m][person] = kMoves[n][now[m][person]];
-            onlineSeats.push_back(moved);
-            online.commands.push_back({Menu::kOnlinePage, std::string(kWhat[n]) + ": " + TeamsSaid(moved),
-                                       "Moves everyone now, without leaving the match: the left team, then the right. Each "
-                                       "player keeps their own controller. The set's score starts again from 0-0."});
+                for (int person = 0; person < net->People(m); ++person) moved[m][person] = to[now[m][person]];
+            onlineActions.push_back([this, moved] {
+                net->Seat(moved);
+                menu.Close();
+            });
+            online.commands.push_back({Menu::kOnlinePage, std::string(move.what) + ": " + TeamsSaid(moved),
+                                       two ? "Swaps who plays player 1 and player 2 now, without leaving the match: player 1 "
+                                             "first. Each player keeps their own controller, and their fighters' picks "
+                                             "are the side's. The set's score starts again from 0-0."
+                                           : "Moves everyone now, without leaving the match: the left team, then the right. Each "
+                                             "player keeps their own controller. The set's score starts again from 0-0."});
         }
     }
     if (OnlineReselectHere()) {
-        // (either player's: both back to the character choice once the other asks too; index after the modes and seats)
+        // (either player's: both back to the character choice once the other asks too)
         const bool mine = onlineReselect.asked[me] != 0, theirs = onlineReselect.asked[1 - me] != 0;
+        onlineActions.push_back([this, mine] {
+            net->Command(mine ? "reselect=0" : "reselect=1");
+            menu.Close();
+        });
         online.commands.push_back({Menu::kOnlinePage,
                                    mine ? "Pick characters again: asked (choose to take it back)"
                                         : theirs ? "Pick characters again: the other player asked, choose to agree"
@@ -4003,96 +4172,147 @@ void Port::OpenOnlineMenu() {
                                    "chooses this as well, the game starts again and both of you are put in to choose. "
                                    "The other player is told that you asked. The set's score stays as it is."});
     }
-    auto pick = [&](const std::string &feature, const std::string &title, const std::string &description) {
-        const Feature *found = FindFeature(feature);
-        if (!found) {
-            return;
+    // A row of the game's feature, as `kind` says; a Fixed one shows its value alone, and isn't changed here
+    auto row = [&](const Feature &feature, const std::string &page, OnlineRow kind, int mode, std::string title = {},
+                   std::string description = {}) {
+        if (title.empty()) title = feature.title;
+        if (description.empty()) description = feature.description;
+        std::vector<std::string> choices(feature.choices.begin(), feature.choices.end());
+        if (kind == OnlineRow::Fixed) {
+            const auto pending = onlinePicks.find(feature.name);
+            const int value = pending != onlinePicks.end() ? pending->second : FeatureSetting(feature.name);
+            choices = {choices.empty() ? (value ? "On" : "Off") : choices[std::clamp(value, 0, static_cast<int>(choices.size()) - 1)]};
         }
-        onlineRows.push_back(feature);
-        online.features.push_back({Menu::kOnlinePage, title, description, {found->choices.begin(), found->choices.end()}});
+        onlineRows.push_back({feature.name, kind, mode});
+        online.features.push_back({page, title, description, choices});
     };
-    if (net->Players() == 2) {
-        pick(me == 0 ? "court_one" : "court_two", "Ball battle: your fighter",
-             "Who you play in the ball battle: someone at random, or this one. The other player sees your choice.");
-        if (FindFeature("team_size")) {
-            const int size = FeatureValue("team_size") == 1 ? 3 : 2;
-            static const char *const kOrder[3] = {"first", "second", "third"};
-            for (int n = 0; n < size; n++) {
-                pick("team_" + std::to_string(me + 1) + "_" + std::to_string(n + 1), std::string("Tag team: your ") + kOrder[n],
-                     std::string("Your team's ") + kOrder[n] + " fighter in the tag team battle: someone at random, or this one.");
+    // A page for each mode the game plays online, as the Alternative modes page has it: the host's Start, and its rows
+    // (the host's options for both, which the other player sees; each player's own fighter). The other player has it
+    // while the mode runs.
+    if (two) {
+        const int side = net->Player(me, 0); // (the board's player this machine plays: the host's 1 unless swapped)
+        const int teamSize = FindFeature("team_size") && FeatureValue("team_size") == 1 ? 3 : 2;
+        for (const int mode : {1, 2, kOnlineTraining}) {
+            // (the other player has a mode's page before the host starts it too, to choose their own fighter first: their pick
+            // is an event like the host's, kept for the start; the training session's has nothing to choose before it)
+            if (!OnlineModeHere(mode) || (!host && running != mode && mode == kOnlineTraining)) {
+                continue;
             }
-        }
-        if (ModesOnline()) {
-            // The other player's Ready: theirs to say (the host's row shows it; the game is paused while the host's menu is open)
-            onlineRows.push_back(kReadyRow);
-            if (net->Hosting()) {
-                online.features.push_back({Menu::kOnlinePage, "The other player",
-                                           "Whether the other player has chosen their fighters and said Ready. Start waits for it. "
-                                           "The game stands still for both while this menu is open.",
-                                           {"Choosing", "Ready"}});
-            } else {
-                online.features.push_back({Menu::kOnlinePage, "Ready",
-                                           "Say Ready once your fighters are chosen: the host can start a mode only then. Changing a "
-                                           "fighter takes it back.",
-                                           {"Not yet", "Ready"}});
+            const std::string page = OnlineModePage(mode);
+            const bool training = mode == kOnlineTraining;
+            online.pages.push_back({page, Menu::kOnlinePage,
+                                    host ? (training ? "A training session for both players: its Start, and its options for both."
+                                                     : "This mode for both players: its Start, its options for both, and your own "
+                                                       "fighter.")
+                                         : (training ? "The training session's options, as the host sets them, and Start over."
+                                                     : running == mode
+                                                         ? "This mode's options, as the host sets them, and your own fighter."
+                                                         : "Your own fighter for this mode, and its options as the host sets them. The host starts it."),
+                                    false});
+            if (host) {
+                onlineActions.push_back(start(mode));
+                online.commands.push_back(
+                    {page, running == mode ? "Start again" : "Start",
+                     training ? "Starts a training session for both players at once: each chooses their own character, then "
+                                "no clock and no knock-outs, with the options below for both (you set them; the other player "
+                                "sees them). Backspace or a gamepad's left shoulder starts the round over for both."
+                              : "Starts it for both players at once, with the options below and each player's own fighter. "
+                                "The other player can change their fighter from their menu (the game waits meanwhile), and "
+                                "it starts again with it."});
+            }
+            if (training && running == mode) {
+                onlineActions.push_back([this] {
+                    if (session::InSession()) net->Command("restart=" + std::to_string(session::RestartPlace(0)));
+                    menu.Close();
+                });
+                online.commands.push_back({page, "Start over",
+                                           "The round as it began, for both players, where \"Start over at\" says. Backspace or "
+                                           "a gamepad's left shoulder does this while playing (the stick held chooses the "
+                                           "place)."});
+            }
+            for (const Feature &feature : TheGame().features) {
+                OnlineRow kind;
+                if (feature.category != page || !OnlineModeRow(feature, kind)) {
+                    continue;
+                }
+                const std::string name = feature.name;
+                if (name.rfind("team_", 0) == 0 && OwnRow(name[5] - '1', name) && name.back() - '1' >= teamSize) {
+                    continue; // (the third fighter of a team of two)
+                }
+                // (a title or description with words added: each part in the player's language)
+                const auto with = [](const char *text, const char *more) {
+                    return std::string(recomp::Tr(text)) + " " + recomp::Tr(more);
+                };
+                if (kind == OnlineRow::Pick) {
+                    const bool mine = OwnRow(side, name);
+                    row(feature, page, mine ? OnlineRow::Pick : OnlineRow::Fixed, mode,
+                        with(feature.title, mine ? "(you)" : "(the other player)"),
+                        mine ? "Your fighter: someone at random, or this one. The other player sees your choice."
+                             : "The other player's fighter, as they choose it.");
+                } else if (kind == OnlineRow::Host && !host) {
+                    row(feature, page, OnlineRow::Fixed, mode, {}, with(feature.description, "Online the host chooses this for both players."));
+                } else {
+                    row(feature, page, kind, mode);
+                }
             }
         }
     }
-    const size_t localBegin = onlineRows.size();
-    for (const char *key : {"online_wait_input", "keyboard_only", "online_hud_opacity", "online_stats", "online_ping", "online_link_rtt",
-                            "online_delay", "online_hide_names", "online_hide_streak", "online_names_place"}) {
-        if (const Feature *feature = FindFeature(key)) pick(key, feature->title, feature->description);
+    // (how this player's screen shows the match: the network's readings on a page of their own)
+    online.pages.push_back({"Network stats", Menu::kOnlinePage, "The ping, the input delay and the connection's readings on your screen.", true});
+    for (const char *key : {"online_stats", "online_ping", "online_link_rtt", "online_delay", "online_wait_input"}) {
+        if (const Feature *feature = FindFeature(key)) row(*feature, "Network stats", OnlineRow::Own, 0);
     }
-    const size_t rulesBegin = onlineRows.size();
+    // (online_hud_opacity, online_hide_names, online_hide_streak, online_chat_size: the launcher's Online page alone)
+    // The rules the host selected before the match, shown only where they are in play: a rule that is off, or one that only
+    // matters inside another that is off, is nothing to see (and nothing either player can change here)
+    const bool tagOn = FindFeature(tag::kFeature) && FeatureSetting(tag::kFeature) != 0;
+    const bool crossFeverOn = FindFeature("cross_fever") && FeatureOn("cross_fever");
     for (const char *key : {tag::kFeature, tag::kTeamOrder, "cross_fever", "cross_fever_auto_gauge"}) {
-        if (const Feature *feature = FindFeature(key)) {
-            const int value = FeatureValue(key);
-            const char *choice = feature->choices.empty() ? (value ? "On" : "Off") : feature->choices[std::clamp(value, 0, static_cast<int>(feature->choices.size()) - 1)];
-            onlineRows.push_back(key);
-            online.features.push_back({Menu::kOnlinePage, feature->title, "The host selects this rule before the match.", {choice}});
+        const std::string name = key;
+        const bool matters = name == tag::kFeature || name == tag::kTeamOrder ? tagOn : crossFeverOn;
+        if (const Feature *feature = FindFeature(key); feature && matters) {
+            row(*feature, Menu::kOnlinePage, OnlineRow::Fixed, 0, {}, "The host selects this rule before the match.");
         }
     }
-    if (FindFeature("cross_fever")) {
+    if (crossFeverOn) {
         const char *duo = "Duo: point controls both fighters";
-        if (FeatureOn("cross_fever")) {
-            switch (tag::Chosen()) {
-            case tag::kCoop: duo = "Duo: independent on the co-op team"; break;
-            case tag::kVersus: duo = "Duo: independent on both teams"; break;
-            case tag::kTwoVsOne: duo = "Duo: independent left / shared right"; break;
-            case tag::kOneVsTwo: duo = "Duo: shared left / independent right"; break;
-            default: break;
-            }
+        switch (tag::Chosen()) {
+        case tag::kCoop: duo = "Duo: independent on the co-op team"; break;
+        case tag::kVersus: duo = "Duo: independent on both teams"; break;
+        case tag::kTwoVsOne: duo = "Duo: independent left / shared right"; break;
+        case tag::kOneVsTwo: duo = "Duo: shared left / independent right"; break;
+        default: break;
         }
+        onlineRows.push_back({"", OnlineRow::Fixed, 0});
         online.features.push_back({Menu::kOnlinePage, "Duo controls", "The host selects this rule before the match.", {duo}});
     }
-    online.value = [this, rulesBegin](size_t row) {
-        if (row >= rulesBegin) return 0;
-        if (onlineRows[row] == kReadyRow) {
-            return onlineReadyMine >= 0 ? onlineReadyMine : OnlineOtherReady() ? 1 : 0;
-        }
-        const auto it = onlinePicks.find(onlineRows[row]);
-        return it != onlinePicks.end() ? it->second : FeatureValue(onlineRows[row].c_str());
+    online.value = [this](size_t row) {
+        if (row >= onlineRows.size() || onlineRows[row].kind == OnlineRow::Fixed) return 0;
+        const std::string &name = onlineRows[row].feature;
+        const auto it = onlinePicks.find(name);
+        return it != onlinePicks.end() ? it->second : FeatureSetting(name.c_str());
     };
-    online.setValue = [this, localBegin, rulesBegin](size_t row, int value) {
-        if (!net || row >= rulesBegin) return;
-        const std::string &name = onlineRows[row];
-        if (name == kReadyRow) {
-            if (!net->Hosting()) { // (the host's row only shows it)
-                onlineReadyMine = value;
-                net->Command(std::string("ready=") + (value ? "1" : "0"));
-            }
+    online.setValue = [this, running](size_t row, int value) {
+        if (!net || row >= onlineRows.size()) return;
+        const OnlineRowOf &r = onlineRows[row];
+        switch (r.kind) {
+        case OnlineRow::Pick: // (this player's own fighter: an event, so both have it)
+            onlinePicks[r.feature] = value;
+            net->Command(r.feature + "=" + std::to_string(value));
+            break;
+        case OnlineRow::Host: // (the host's option for both: an event, from its frame on)
+            if (!net->Hosting()) return;
+            onlinePicks[r.feature] = value;
+            net->Command("set=" + r.feature + ":" + std::to_string(value));
+            break;
+        case OnlineRow::Own:
+            SetFeatureValue(r.feature.c_str(), value);
+            if (!ownFeatures.empty()) ownFeatures[r.feature] = value;
             return;
+        case OnlineRow::Fixed: return;
         }
-        if (row < localBegin) {
-            onlinePicks[name] = value;
-            net->Command(name + "=" + std::to_string(value));
-            if (!net->Hosting()) {
-                onlineReadyMine = 0; // (a fighter changed takes Ready back: OnlineEvent)
-            }
-        } else {
-            SetFeatureValue(name.c_str(), value);
-            if (!ownFeatures.empty()) ownFeatures[name] = value;
-        }
+        // (the mode starts again when the menu closes; not for Widescreen, which only changes how much of the court is shown)
+        if (r.mode != 0 && r.mode == running && r.feature != "court_wide") onlineChanged = true; // (the Ball battle's Widescreen: shown at once)
     };
     online.leave = net->Hosting() && hostedFromMenu ? "Leave the match (play alone)" : "Leave the match";
     online.leaveDescription = net->Hosting() && hostedFromMenu ? "Ends the match for both: your own game comes back, still hosted."
@@ -4100,7 +4320,8 @@ void Port::OpenOnlineMenu() {
     menu.OpenOnline(std::move(online));
 }
 
-// The teams of a layout, as the menu and the chat say them: the left's two (players 1 and 3), then the right's (2 and 4)
+// The teams of a layout, as the menu and the chat say them: the left's (its first, then its second), then the right's
+// (SidePlayer: the game's teams); in a match of two, player 1 then player 2
 std::string Port::TeamsSaid(const Netplay::Layout &layout) const {
     std::string who[Machine::kMaxPlayers];
     for (int m = 0; net && m < net->Machines(); ++m) {
@@ -4113,32 +4334,24 @@ std::string Port::TeamsSaid(const Netplay::Layout &layout) const {
             if (net->People(m) > 1) who[player] += " (" + std::to_string(person + 1) + ")";
         }
     }
-    return who[0] + " + " + who[2] + " vs " + who[1] + " + " + who[3];
+    const int players = net ? net->Players() : 2;
+    std::string said;
+    for (int side = 0; side < 2; ++side) {
+        if (side) said += " vs ";
+        for (int place = 0; place < 2; ++place) {
+            const int player = SidePlayer(side, place, players);
+            if (player >= 0) said += (place ? " + " : "") + who[player];
+        }
+    }
+    return said;
 }
 
 void Port::OnlineCommand(size_t index) {
-    if (net && OnlineReselectHere() && index == onlineModes.size() + onlineSeats.size()) {
-        const bool mine = onlineReselect.asked[net->Local()] != 0;
-        net->Command(mine ? "reselect=0" : "reselect=1");
+    if (net && index < onlineActions.size()) {
+        onlineActions[index]();
+    } else {
         menu.Close();
-        return;
     }
-    if (net && index >= onlineModes.size() && index - onlineModes.size() < onlineSeats.size()) {
-        net->Seat(onlineSeats[index - onlineModes.size()]);
-        menu.Close();
-        return;
-    }
-    if (net && index < onlineModes.size() && onlineModes[index] != 0 && ModesOnline() && !OnlineOtherReady()) {
-        // (the other player still choosing: started when they say Ready, the menu left open and the game paused)
-        onlinePendingMode = onlineModes[index];
-        chat.push_back({"Starts when the other player is ready", tick + 8 * 60, true});
-        return;
-    }
-    if (net && index < onlineModes.size()) {
-        const uint32_t seed = static_cast<uint32_t>(std::random_device()()) | 1;
-        net->Command("mode=" + std::to_string(onlineModes[index]) + ":" + std::to_string(seed));
-    }
-    menu.Close();
 }
 
 void Port::LeaveQuestion(unsigned pressed) {
@@ -4170,38 +4383,40 @@ void Port::HearEvents() {
             const std::string name = item.substr(0, eq);
             const int value = atoi(item.c_str() + eq + 1);
             std::string said;
-            if (name == "setup" && player == 0) {
-                if (!net->Hosting() && !net->Watching()) {
-                    if (value && !menu.IsOpen()) {
-                        OpenOnlineMenu(); // (the other player's own picks, to choose while paused)
-                    } else if (!value && menu.OnlineOpen()) {
-                        menu.Close();
-                    }
-                    said = value ? "The host paused the game: choose your fighters, then Ready" : "The game goes on";
+            if (name == "set" && player == 0) {
+                // (the host's option of a mode's page: "The host set Hit boxes: On")
+                const size_t colon = item.find(':', eq);
+                const Feature *feature = FindFeature(item.substr(eq + 1, colon == std::string::npos ? std::string::npos : colon - eq - 1));
+                const int to = colon == std::string::npos ? -1 : atoi(item.c_str() + colon + 1);
+                if (OnlineHostRow(feature) && to >= 0) {
+                    const std::string choice = feature->choices.empty() ? (to ? "On" : "Off")
+                                               : to < static_cast<int>(feature->choices.size()) ? feature->choices[to] : "";
+                    if (!choice.empty()) said = who + " set " + feature->title + ": " + choice;
                 }
+            } else if (name == "again" && (player == 0 || player == 1)) {
+                said = who + " changed the settings: the mode starts again";
             } else if (name == "reselect" && (player == 0 || player == 1) && OnlineReselectHere()) {
                 const bool own = !net->Watching() && player == net->Local();
                 said = value ? who + (own ? " asked" : " asks") + " to pick characters again" +
                                    (own ? " (when the other player agrees)" : ": Esc, Pick characters again to agree")
                              : who + (own ? " took back" : " took back") + " the ask to pick characters again";
-            } else if (name == "ready" && player == 1) {
-                said = who + (!net->Watching() && player == net->Local() ? (value ? " are ready" : " are choosing")
-                                                                          : (value ? " is ready" : " is choosing"));
             } else if (Netplay::Layout layout{}; name == "seats" && player == 0 && net->SeatEvent(item, layout)) {
                 // (the host moved the people: the win streaks were the sides', and start again; the set's score does
                 // too, Netplay::Frame)
                 streak[0] = streak[1] = roundsWon[0] = roundsWon[1] = 0;
                 said = "Teams: " + TeamsSaid(layout);
+            } else if (name == "restart") {
+                said = who + " started the round over";
             } else if (name == "mode" && player == 0 && OnlineModeHere(value)) {
                 said = who + (value == 0 ? " went back to Versus" : std::string(" started ") + kOnlineModes[value]);
-            } else if (const Feature *feature = FindFeature(name); feature && OwnRow(player, name) && value >= 0 &&
+            } else if (const Feature *feature = FindFeature(name); feature && OwnRow(net->Player(player, 0), name) && value >= 0 &&
                                                                     value < static_cast<int>(feature->choices.size())) {
                 said = who + (player == net->Local() ? " picked " : " picked ") + feature->choices[value] +
                        (name.rfind("court", 0) == 0 ? " (Ball battle)" : " (Tag team)");
             }
             if (!said.empty()) {
                 fprintf(stderr, "online: %s\n", said.c_str());
-                chat.push_back({said, tick + kChatTicks, !net->Watching() && player == net->Local()});
+                AddChat(said, tick + kChatTicks, !net->Watching() && player == net->Local());
             }
         }
     }
@@ -4276,13 +4491,13 @@ void Port::Matched() {
     connecting = false;
     onlinePickLog.clear();
     onlinePicks.clear();
-    onlineSetupLog.clear();
+    onlineOptionLog.clear();
+    onlineSetupLog[0].clear();
+    onlineSetupLog[1].clear();
     onlineModeLog.clear();
-    onlineReadyLog.clear();
     onlineReselect = {};
     onlineSetupSent = false;
-    onlinePendingMode = -1;
-    onlineReadyMine = -1;
+    onlineChanged = false;
     net->BeginSet();
     chatHintUntil = tick + kChatTicks;
     // (the host's player, playing while it waited, is in already; the joining side is told so in the welcome)
@@ -4440,9 +4655,32 @@ void Port::RunFrame() {
         std::copy(std::begin(pad), std::end(pad), recMovie.changes[frame].begin());
         memcpy(lastRecorded, pad, sizeof(pad));
     }
+    // (tests: --menu-close FRAME: online, the match's menu left open by --menu closed then, as Esc closes it)
+    if (net && opt.menuClose && frame == opt.menuClose && menu.OnlineOpen()) {
+        menu.Close();
+    }
     // (tests: --menu FRAME:KEYS[:shot.png]: the menu opened at that frame and those buttons pressed in it:
-    // u d l r, a for a button)
+    // u d l r, a for a button, b for Back, q and e for the tab before and after, x for an option's default, h for a
+    // hotkey, k to give it F3 then, c to close the menu and press F3 in the game, which says what it did on stderr)
     if (!opt.menuTest.empty() && strtoull(opt.menuTest.c_str(), nullptr, 10) == frame) {
+        const auto MenuTestKey = [this](char key) {
+            SDL_Event f3{};
+            f3.type = SDL_EVENT_KEY_DOWN;
+            f3.key.scancode = SDL_SCANCODE_F3;
+            switch (key) {
+            case 'h': return menu.Press(recomp::kMenuHotkey);
+            case 'k': menu.HotkeyListen(f3, [](recomp::Hotkey) { return std::string(); }); return Menu::Action::None;
+            case 'c':
+                menu.Close();
+                fprintf(stderr, "hotkey: %s\n", menu.HotkeyPress(f3).c_str());
+                return Menu::Action::None;
+            case 'b': return menu.Press(recomp::kMenuBack);
+            case 'q': return menu.Press(recomp::kMenuTabPrev);
+            case 'e': return menu.Press(recomp::kMenuTabNext);
+            case 'x': return menu.Press(recomp::kMenuDefault);
+            default: return menu.Buttons(key == 'u' ? kUp : key == 'd' ? kDown : key == 'l' ? kLeft : key == 'r' ? kRight : key == 'a' ? kPunch1 : 0);
+            }
+        };
         const size_t first = opt.menuTest.find(':'), second = opt.menuTest.find(':', first + 1);
         const std::string keys =
             opt.menuTest.substr(first + 1, second == std::string::npos ? std::string::npos : second - first - 1);
@@ -4450,7 +4688,7 @@ void Port::RunFrame() {
             // (online: the match's menu, over the game, which goes on; it is left open, as the player would leave it)
             OpenOnlineMenu();
             for (const char key : keys) {
-                MenuAct(menu.Buttons(key == 'u' ? kUp : key == 'd' ? kDown : key == 'l' ? kLeft : key == 'r' ? kRight : key == 'a' ? kPunch1 : 0));
+                MenuAct(MenuTestKey(key));
             }
             if (second != std::string::npos) {
                 std::vector<uint32_t> pixels;
@@ -4462,7 +4700,7 @@ void Port::RunFrame() {
         if (!opt.menuTest.empty()) {
             menu.Open(true);
             for (const char key : keys) {
-                MenuAct(menu.Buttons(key == 'u' ? kUp : key == 'd' ? kDown : key == 'l' ? kLeft : key == 'r' ? kRight : key == 'a' ? kPunch1 : 0));
+                MenuAct(MenuTestKey(key));
             }
             if (second != std::string::npos && menu.IsOpen()) {
                 std::vector<uint32_t> pixels;
@@ -4773,6 +5011,24 @@ std::string LauncherFeatureList() {
     std::vector<recomp::FeatureInfo> list = FeatureList();
     // (nor are the ones whose switch is on the launcher's first page: game.h, kFeatureFirstPage)
     list.erase(std::remove_if(list.begin(), list.end(), [](const recomp::FeatureInfo &f) { return f.flags & kFeatureFirstPage; }), list.end());
+    // (what the launcher shows, all else being the in-game menu's alone: what has to be set before the game starts,
+    // recomp-common settings.h's kFeatureLauncher. The board's own settings are its own card on the game's page, and
+    // Keyboard only is on the Controllers page: launcher/src/description.cpp)
+    static const char *const kInLauncher[] = {
+        "window_size", "display_picture", "display_vsync",                             // the window and how it is drawn
+        "crt_output", "crt_display",                                                 // the arcade monitor's mode
+        "online_first_to", "online_unlisted", "online_host_delay", "online_people",   // set before hosting
+        "online_hide_names", "online_hide_streak", "online_chat_size", "online_hud_opacity", // how a match shows (port/menu.cpp: launcher only)
+        "online_ping", "online_stats", "online_link_rtt", "online_delay", "online_wait_input",  // the match's readouts (and its own menu)
+        // (set once: the in-game menu leaves them to the launcher, port/menu.cpp's InGameMenu)
+        "socd", "slowdown", "hidden_characters", "skip_intro", "export_svg", "video_size", "video_replay", "scene_clip_length",
+        "model_export_size",
+    };
+    for (recomp::FeatureInfo &f : list) {
+        if (std::any_of(std::begin(kInLauncher), std::end(kInLauncher), [&f](const char *name) { return f.name == name; })) {
+            f.flags |= recomp::kFeatureLauncher;
+        }
+    }
     return recomp::FeatureListText(list);
 }
 
@@ -4851,6 +5107,10 @@ void Usage() {
             "                         player 2 controls): the Online page's People at this machine unless said\n"
             "  --net-service URL      the online service that gives hosts codes (online/), or off\n"
             "  --net-list             (hosting) the match in the lobby, the Online card's list of open matches\n"
+            "  --net-relay on|only|off  the online service's relay (TURN) for a network that stops direct connections:\n"
+            "                         on beside the direct addresses (the default), only (every packet through it), off\n"
+            "  --net-forward on|off   the home router asked to forward a port to the game (UPnP or NAT-PMP), as most\n"
+            "                         online games do: on (the default) or off\n"
             "  --net-name NAME        ... under this name; and any machine's: shown to the other players\n"
             "  --net-say [FRAME:]TEXT (tests) TEXT said in the chat at FRAME of the match (120 unless said)\n"
             "  --net-typing TEXT      (pictures) TEXT shown as a chat line being typed, all through the match\n"
@@ -5008,6 +5268,11 @@ bool ParseArgs(int argc, char **argv, port::Options &o) {
         } else if (a == "--join") {
             o.online = true;
             o.net.address = next();
+        } else if (a == "--net-relay") {
+            const std::string how = next();
+            o.net.relay = how == "only" ? 1 : how == "off" ? -1 : 0;
+        } else if (a == "--net-forward") {
+            o.net.forward = next() != "off";
         } else if (a == "--net-list") {
             o.net.listed = true;
         } else if (a == "--net-arcade") {
@@ -5130,6 +5395,8 @@ bool ParseArgs(int argc, char **argv, port::Options &o) {
             o.keys = next();
         } else if (a == "--menu") {
             o.menuTest = next();
+        } else if (a == "--menu-close") {
+            o.menuClose = strtoull(next(), nullptr, 10);
         } else if (a == "--audio-dump") {
             o.audioDump = next();
         } else if (a == "--record-video") {

@@ -18,6 +18,7 @@
 
 #include "game_info.h"
 #include "../fight/battle.h"
+#include "../fight/session.h"
 #include "../recomp-common/i18n.h"
 #include "../recomp-common/launcher/src/online.h"
 #include "../recomp-common/launcher/src/run_program.h"
@@ -30,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cerrno>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -77,6 +79,8 @@ namespace {
         kWatchControls = 16,
         kWatchAck = 17,
         kOver = 13,   // host -> joining: the match is over, another machine having gone (the host waits for all again)
+        kRelay = 18,  // either: the packets between the two go through this side's relay (for the RELAY tag; a copy
+                      // without it ignores it, as any kind it doesn't know)
     };
 
     // A name or a line of the chat as the screen's font has it (ASCII's letters, digits and marks), at most `most` of
@@ -160,6 +164,14 @@ namespace {
         // then sent by them; how the court is looked at, each player's own)
         if (category == std::string(kBallBattle) || category == std::string(kTagTeamBattle)) {
             return name == "court_camera" ? Share::Own : Share::Host;
+        }
+        if (session::Described() && (category == "Training mode" || category == "Dummy")) {
+            // (the training session played online, Port::OnlineEvent: the host drives it, every option of its page the
+            // host's for both, what is drawn over the picture too (hit boxes, frame data, readouts), and changed by the
+            // host's "set" events while it runs; the dummy is not there, player 2 being a person; the session itself
+            // starts by the host's event, not by being shared)
+            if (category == "Dummy" || (feature.flags & kFeatureSession)) return Share::Off;
+            return Share::Host;
         }
         if (name.size() > 9 && name.compare(name.size() - 9, 9, "_hitboxes") == 0) {
             return Share::Own; // (a shooting game's hit boxes, on its Cheats page: drawn over the picture only)
@@ -428,9 +440,20 @@ int UdpSocket::LocalPort() const {
 
 void UdpSocket::Send(const NetAddress &to, const uint8_t *data, size_t size) {
     const bool asFour = !six && to.hasFour;
-    sendto(static_cast<SocketHandle>(handle), reinterpret_cast<const char *>(data), static_cast<int>(size), 0,
-           reinterpret_cast<const sockaddr *>(asFour ? to.four.data() : to.storage.data()),
-           static_cast<socklen_t>(asFour ? sizeof(sockaddr_in) : to.length));
+    const int sent = static_cast<int>(sendto(static_cast<SocketHandle>(handle), reinterpret_cast<const char *>(data), static_cast<int>(size), 0,
+                                             reinterpret_cast<const sockaddr *>(asFour ? to.four.data() : to.storage.data()),
+                                             static_cast<socklen_t>(asFour ? sizeof(sockaddr_in) : to.length)));
+    if (sent < 0 && !sendRefusedSaid) {
+        // (once: the system refusing to send is what a firewall or a broken network looks like from here)
+        sendRefusedSaid = true;
+#ifdef _WIN32
+        const int why = WSAGetLastError();
+        fprintf(stderr, "online: %s socket could not send (Windows sockets error %d)\n", name, why);
+#else
+        const int why = errno;
+        fprintf(stderr, "online: %s socket could not send (%s)\n", name, strerror(why));
+#endif
+    }
 }
 
 int UdpSocket::Receive(uint8_t *data, size_t size, NetAddress &from) {
@@ -445,6 +468,158 @@ int UdpSocket::Receive(uint8_t *data, size_t size, NetAddress &from) {
     memcpy(from.storage.data(), &address, std::min<size_t>(length, sizeof(from.storage)));
     from.length = static_cast<int>(length);
     return got;
+}
+
+// The relay (RelaySocket, port/turn.h)
+
+namespace {
+    // (an address as IPv4, its IP in host order and its port: false for IPv6)
+    bool AsFour(const NetAddress &address, uint32_t &ip, int &port) {
+        sockaddr_storage stored{};
+        memcpy(&stored, address.storage.data(), std::min<size_t>(sizeof(stored), address.storage.size()));
+        if (stored.ss_family == AF_INET) {
+            const auto *four = reinterpret_cast<const sockaddr_in *>(&stored);
+            ip = ntohl(four->sin_addr.s_addr);
+            port = ntohs(four->sin_port);
+            return true;
+        }
+        if (stored.ss_family == AF_INET6) {
+            const auto *six = reinterpret_cast<const sockaddr_in6 *>(&stored);
+            const uint8_t *b = six->sin6_addr.s6_addr;
+            static const uint8_t kMapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
+            if (memcmp(b, kMapped, 12) != 0) return false;
+            ip = static_cast<uint32_t>(b[12]) << 24 | b[13] << 16 | b[14] << 8 | b[15];
+            port = ntohs(six->sin6_port);
+            return true;
+        }
+        return false;
+    }
+    std::string FourText(uint32_t ip, int port) {
+        return std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 0xFF) + "." + std::to_string((ip >> 8) & 0xFF) + "." +
+               std::to_string(ip & 0xFF) + ":" + std::to_string(port);
+    }
+    // (an IPv4 address, as the socket's received addresses have it: UdpSocket::Resolve)
+    NetAddress FromFour(uint32_t ip, int port) {
+        NetAddress address;
+        std::string ignored;
+        const std::string text = FourText(ip, port);
+        UdpSocket::Resolve(text.substr(0, text.rfind(':')), port, address, ignored, true);
+        return address;
+    }
+    bool Among(const std::vector<NetAddress> &list, const NetAddress &address) {
+        return std::find(list.begin(), list.end(), address) != list.end();
+    }
+} // namespace
+
+void RelaySocket::StartRelay(const std::vector<NetAddress> &list, const std::string &name, const std::string &secret, bool onlyRelay) {
+    if (list.empty()) return;
+    servers = list;
+    user = name, password = secret;
+    only = onlyRelay;
+    std::string error;
+    toServer.name = "the relay's";
+    if (!toServer.Open(0, error)) {
+        fprintf(stderr, "online: no relay: %s\n", error.c_str());
+        return;
+    }
+    server = servers[0];
+    next = 1;
+    client.Start(user, password, NowMs(), static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
+    Tick();
+}
+
+std::string RelaySocket::RelayAddress() const {
+    return client.Ready() ? FourText(client.RelayIp(), client.RelayPort()) : std::string();
+}
+
+void RelaySocket::Permit(const NetAddress &peer) {
+    uint32_t ip = 0;
+    int port = 0;
+    if (client.Started() && AsFour(peer, ip, port)) client.Permit(ip);
+}
+
+bool RelaySocket::HeardThrough(const NetAddress &peer) const {
+    return client.Ready() && Among(relayed, peer);
+}
+
+bool RelaySocket::Through(const NetAddress &peer) const {
+    uint32_t ip = 0;
+    int port = 0;
+    if (!client.Ready() || peer == server || !AsFour(peer, ip, port) || !client.Reaches(ip)) return false;
+    return only || (Among(relayed, peer) && !Among(direct, peer));
+}
+
+void RelaySocket::Tick() {
+    if (!client.Started()) return;
+    // (a server that hasn't answered the allocation in 1.2 seconds, or that failed before giving an address: the next,
+    // which may be on a port this network lets through)
+    const bool silent = client.Asking() && NowMs() - client.StartedAt() > 1200;
+    if ((silent || (client.Failed() && client.RelayPort() == 0)) && next < servers.size()) {
+        fprintf(stderr, "online: the relay server %zu of %zu: %s; trying the next\n", next, servers.size(),
+                client.Failed() ? client.Why().c_str() : "no answer");
+        server = servers[next++];
+        client.Start(user, password, NowMs(), static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
+    }
+    for (const auto &message : client.Tick(NowMs())) toServer.Send(server, message.data(), message.size());
+    if (client.Failed() && !saidFailed) {
+        saidFailed = true;
+        fprintf(stderr, "online: the relay stopped: %s\n", client.Why().c_str());
+    }
+}
+
+void RelaySocket::Send(const NetAddress &to, const uint8_t *data, size_t size) {
+    uint32_t ip = 0;
+    int port = 0;
+    if (Through(to) && AsFour(to, ip, port)) {
+        client.Permit(ip); // (its IP let through, for its answers: in `only`, the first packet to it says so)
+        const std::vector<uint8_t> wrapped = client.Wrap(ip, port, data, size);
+        toServer.Send(server, wrapped.data(), wrapped.size());
+        if (getenv("CPS2RECOMP_NET_DEBUG") && ++wrapsSaid <= 40) fprintf(stderr, "relay: to %s through the relay (%zu bytes)\n", FourText(ip, port).c_str(), size);
+        return;
+    }
+    if (only && client.Ready()) {
+        return; // (--net-relay only: nothing directly once the relay is there, as on a network that lets nothing else through)
+    }
+    if (getenv("CPS2RECOMP_NET_DEBUG") && client.Started() && ++directSaid <= 40) {
+        uint32_t i = 0;
+        int p = 0;
+        AsFour(to, i, p);
+        fprintf(stderr, "relay: to %s directly (ready %d, failed %d)\n", FourText(i, p).c_str(), client.Ready(), client.Failed());
+    }
+    raw.Send(to, data, size);
+}
+
+int RelaySocket::Receive(uint8_t *data, size_t size, NetAddress &from) {
+    Tick();
+    // (the relay's socket first: the TURN server's answers, and the peers' packets it passes on)
+    while (client.Started()) {
+        const int got = toServer.Receive(data, size, from);
+        if (got < 0) break;
+        if (!(from == server)) continue; // (only the TURN server sends to it)
+        std::vector<uint8_t> payload;
+        uint32_t ip = 0;
+        int port = 0;
+        const turn::Client::Took took = client.Take(data, static_cast<size_t>(got), payload, ip, port, NowMs());
+        if (took != turn::Client::Took::Data || payload.size() > size) {
+            Tick(); // (a request again, signed, at once)
+            continue;
+        }
+        memcpy(data, payload.data(), payload.size());
+        from = FromFour(ip, port);
+        if (getenv("CPS2RECOMP_NET_DEBUG") && ++dataSaid <= 40) fprintf(stderr, "relay: from %s through the relay (%zu bytes)\n", FourText(ip, port).c_str(), payload.size());
+        if (!Among(relayed, from) && relayed.size() < 64) relayed.push_back(from);
+        return static_cast<int>(payload.size());
+    }
+    for (;;) {
+        const int got = raw.Receive(data, size, from);
+        if (got < 0) return got;
+        turn::Parsed stun;
+        if (only && client.Ready() && !turn::Parse(data, static_cast<size_t>(got), stun)) {
+            continue; // (--net-relay only: a peer's packet that came directly is not taken)
+        }
+        if (!Among(direct, from) && direct.size() < 64) direct.push_back(from);
+        return got;
+    }
 }
 
 // The session
@@ -565,6 +740,8 @@ void Netplay::SayWaiting() {
                             : "Waiting for " + std::to_string(wanted) + " more players";
     if (code.empty()) {
         waiting += " (UDP port " + std::to_string(settings.port) + ")";
+    } else if (strict == 1) {
+        waiting += " (strict network: some players can't join)";
     }
 }
 
@@ -730,7 +907,12 @@ bool Netplay::Begin(Port &port, std::string &error) {
     }
     local = settings.hosting ? 0 : 1; // (joining: which, the host says as the match begins)
     build = BuildHash(port);
-    fprintf(stderr, "online: %s %s, protocol %d, game signature %08x\n", GAME_ID, RECOMP_VERSION, kProtocol, build);
+#ifndef RECOMP_COMMIT
+#define RECOMP_COMMIT "unknown"
+#endif
+    fprintf(stderr, "online: %s %s (commit %s), protocol %d, game signature %08x\n", GAME_ID, RECOMP_VERSION, RECOMP_COMMIT, kProtocol,
+            build);
+    fprintf(stderr, "online: the game's UDP socket: port %d, %s\n", socket.LocalPort(), socket.Six() ? "IPv6 with IPv4" : "IPv4");
     began = NowMs();
     if (settings.hosting) {
         StartAt(settings.delay);
@@ -782,6 +964,9 @@ bool Netplay::Begin(Port &port, std::string &error) {
             return found;
         });
         stunBegan = NowMs();
+        if (settings.forward && settings.relay != 1) {
+            forwardLookup = std::async(std::launch::async, [port = socket.LocalPort()] { return portmap::Open(port, 2800); });
+        }
     }
     fprintf(stderr, "online: %s\n", waiting.c_str());
     return true;
@@ -840,8 +1025,18 @@ namespace {
 std::string Netplay::Addresses() const {
     // (where the internet saw this socket, and its address on each of this machine's networks)
     std::vector<std::string> list;
+    const std::string relayed = socket.RelayAddress();
+    if (settings.relay == 1 && !relayed.empty()) {
+        return "[\"" + relayed + "\"]"; // (--net-relay only: the relay's alone)
+    }
     if (!seenAs.empty()) {
         list.push_back(seenAs);
+    }
+    if (forward.ok && forward.external != seenAs) {
+        list.push_back(forward.external); // (the router's forward: reached directly, whatever the router lets in)
+    }
+    if (!relayed.empty()) {
+        list.push_back(relayed); // (the relay's: the other side's packets to it come here through the relay)
     }
     for (const launcher::LocalAddress &here : launcher::local_addresses()) {
         list.push_back(here.address + ":" + std::to_string(socket.LocalPort()));
@@ -853,7 +1048,7 @@ std::string Netplay::Addresses() const {
     return json + "]";
 }
 
-bool Netplay::TakeStun(const uint8_t *data, int size) {
+bool Netplay::TakeStun(const uint8_t *data, int size, const NetAddress &from) {
     // A binding success (0x0101) for our request: its XOR-MAPPED-ADDRESS (0x0020), IPv4
     if (size < 20 || data[0] != 0x01 || data[1] != 0x01 || memcmp(data + 8, stunId.data(), 12) != 0) {
         return false;
@@ -863,8 +1058,24 @@ bool Netplay::TakeStun(const uint8_t *data, int size) {
         if (type == 0x0020 && length >= 8 && at + 12 <= size && data[at + 5] == 0x01) {
             const int port = (data[at + 6] << 8 | data[at + 7]) ^ (kStunCookie >> 16);
             const uint32_t ip = (static_cast<uint32_t>(data[at + 8]) << 24 | data[at + 9] << 16 | data[at + 10] << 8 | data[at + 11]) ^ kStunCookie;
-            seenAs = std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 0xFF) + "." + std::to_string((ip >> 8) & 0xFF) + "." +
-                     std::to_string(ip & 0xFF) + ":" + std::to_string(port);
+            const std::string seen = std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 0xFF) + "." +
+                                     std::to_string((ip >> 8) & 0xFF) + "." + std::to_string(ip & 0xFF) + ":" + std::to_string(port);
+            if (seenAs.empty()) {
+                seenAs = seen;
+                stunFirst = NowMs();
+            }
+            // (which server said it: with two answers, whether they saw the same address)
+            stunSeen.resize(stunServers.size());
+            for (size_t n = 0; n < stunServers.size(); ++n) {
+                if (stunServers[n] == from) stunSeen[n] = seen;
+            }
+            if (strict < 0 && stunSeen.size() >= 2 && !stunSeen[0].empty() && !stunSeen[1].empty()) {
+                strict = stunSeen[0] != stunSeen[1];
+                fprintf(stderr, "online: the network %s (STUN: %s, %s)\n",
+                        strict ? "looks strict: each server saw another port, so direct connections may fail" : "keeps one address",
+                        stunSeen[0].c_str(), stunSeen[1].c_str());
+                if (strict && settings.hosting) SayWaiting();
+            }
             return true;
         }
         at += 4 + ((length + 3) & ~3);
@@ -904,10 +1115,57 @@ bool Netplay::Introduce(uint64_t now, std::string &error) {
     case Intro::Off:
     case Intro::Done: return true;
     case Intro::Stun:
+        if (!relayAsked && settings.relay >= 0 && !settings.watching) {
+            // (the relay's server and credentials, on another thread: from the service, or CPS2RECOMP_NET_RELAY's)
+            relayAsked = true;
+            relayAskedAt = now;
+            relayLookup = std::async(std::launch::async, [url = service + "/v1/relay?game=" GAME_ID] {
+                RelayGrant grant;
+                const char *fixed = getenv("CPS2RECOMP_NET_RELAY");
+                if (fixed && *fixed) {
+                    // ("HOST:PORT USER PASSWORD", or "HOST:PORT,HOST:PORT USER PASSWORD")
+                    std::string words[3];
+                    size_t at = 0;
+                    const std::string text = fixed;
+                    for (std::string &word : words) {
+                        const size_t start = text.find_first_not_of(' ', at);
+                        if (start == std::string::npos) break;
+                        at = std::min(text.find(' ', start), text.size());
+                        word = text.substr(start, at - start);
+                    }
+                    grant.where = words[0], grant.user = words[1], grant.password = words[2];
+                } else {
+                    const auto [status, body] = Http("GET", url, "");
+                    if (status != 200) {
+                        grant.why = status ? "the online service has no relay (" + std::to_string(status) + ")"
+                                           : "the online service did not answer about the relay";
+                        return grant;
+                    }
+                    // (every server: "servers", the UDP ports to try in turn; "server" alone from an older service)
+                    for (const std::string &one : JsonList(body, "servers")) grant.where += (grant.where.empty() ? "" : ",") + one;
+                    if (grant.where.empty()) grant.where = JsonText(body, "server");
+                    grant.user = JsonText(body, "username");
+                    grant.password = JsonText(body, "credential");
+                }
+                for (size_t at = 0; at <= grant.where.size() && grant.servers.size() < 4;) {
+                    const size_t end = std::min(grant.where.find(',', at), grant.where.size());
+                    std::string host, error;
+                    int port = 3478;
+                    UdpSocket::Split(grant.where.substr(at, end - at), host, port);
+                    NetAddress server;
+                    if (!host.empty() && UdpSocket::Resolve(host, port, server, error, true)) grant.servers.push_back(server);
+                    at = end + 1;
+                }
+                grant.ok = !grant.servers.empty() && !grant.user.empty();
+                if (!grant.ok) grant.why = "the relay's server was not found (" + grant.where + ")";
+                return grant;
+            });
+        }
         if (stunServers.empty() && stunLookup.valid() && stunLookup.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             stunServers = stunLookup.get();
         }
-        if (seenAs.empty() && now - stunBegan < 3000) {
+        // (until the first answer, and a moment more for the other server's, to know whether the network is strict)
+        if ((seenAs.empty() || (strict < 0 && now - stunFirst < 500)) && now - stunBegan < 3000) {
             if (!stunServers.empty() && now - stunSent > 400) {
                 // (a binding request: a type, no length, the cookie and a transaction id of our own)
                 for (uint8_t &b : stunId) {
@@ -921,6 +1179,83 @@ bool Netplay::Introduce(uint64_t now, std::string &error) {
                 stunSent = now;
             }
             return true;
+        }
+        if (!stunSaid) {
+            // (the check over without its verdict: said too, so a log shows why there is none)
+            stunSaid = true;
+            size_t answered = 0;
+            for (const std::string &seen : stunSeen) {
+                answered += !seen.empty();
+            }
+            if (stunServers.empty()) {
+                fprintf(stderr, "online: network check: the STUN servers' names were not found (no DNS?)\n");
+            } else if (strict < 0) {
+                fprintf(stderr, "online: network check: %zu of %zu STUN servers answered in 3 seconds%s%s%s\n", answered,
+                        stunServers.size(), seenAs.empty() ? "" : " (seen as ", seenAs.c_str(), seenAs.empty() ? "" : ")");
+                if (!answered) {
+                    fprintf(stderr, "online: network check: no UDP answer came back: a firewall (Windows: \"Allow an app through "
+                                    "firewall\") or the network may be stopping this game's UDP\n");
+                }
+            }
+        }
+        // (the router's forward: as long as it takes, up to 3 seconds from the start (portmap::Open's own time))
+        if (forwardLookup.valid() && !forwardTold) {
+            if (forwardLookup.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                forwardTold = true;
+                forward = forwardLookup.get();
+                if (!forward.ok && forward.made && forward.external.empty() && !seenAs.empty()) {
+                    // (a router that made the forward but doesn't say its own address: the one the STUN servers saw,
+                    // which is the router's, as long as it is the internet's)
+                    const std::string ip = seenAs.substr(0, seenAs.rfind(':'));
+                    if (!portmap::Private(portmap::ParseIp(ip))) {
+                        forward.external = ip + ":" + std::to_string(forward.externalPort);
+                        forward.ok = true;
+                        forward.how += " (its address outside as the STUN servers saw it)";
+                    }
+                }
+                if (forward.ok) {
+                    fprintf(stderr, "online: the router forwards a port: %s at %s, %s to this machine's UDP port %d\n", forward.how.c_str(),
+                            forward.router.c_str(), forward.external.c_str(), forward.localPort);
+                } else {
+                    fprintf(stderr, "online: no forward from the router: %s\n", forward.why.c_str());
+                }
+            } else if (now - stunBegan < 3000) {
+                return true;
+            } else {
+                forwardTold = true; // (taken when it comes, by ~Netplay, to take the forward away)
+                fprintf(stderr, "online: no forward from the router: no answer in time\n");
+            }
+        }
+        // (the relay: its server, then an address there, for a moment (3 seconds from the start for the server, 4 more
+        // for the address: 1.2 at each of its servers that doesn't answer), or the match goes on without)
+        if (relayLookup.valid() && !relayTold) {
+            if (relayLookup.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                relayTold = true;
+                const RelayGrant grant = relayLookup.get();
+                if (grant.ok) {
+                    socket.StartRelay(grant.servers, grant.user, grant.password, settings.relay == 1);
+                    relayStartedAt = now;
+                } else {
+                    fprintf(stderr, "online: no relay: %s\n", grant.why.c_str());
+                }
+            } else if (now - relayAskedAt < 3000) {
+                return true;
+            } else {
+                relayTold = true; // (the answer, when it comes, is not waited for)
+                fprintf(stderr, "online: no relay: the online service did not answer about it in time\n");
+            }
+        }
+        if (socket.RelayStarted() && !socket.RelayReady() && !socket.RelayFailed() && now - relayStartedAt < 4000) {
+            return true;
+        }
+        if (socket.RelayStarted() && relayStartedAt) {
+            relayStartedAt = 0; // (said once)
+            if (socket.RelayReady()) {
+                fprintf(stderr, "online: relay address %s%s\n", socket.RelayAddress().c_str(),
+                        settings.relay == 1 ? " (every packet through it)" : "");
+            } else {
+                fprintf(stderr, "online: no relay: %s\n", socket.RelayFailed() ? socket.RelayWhy().c_str() : "no address in time");
+            }
         }
         // (with where the internet sees us, or without: then only the addresses of this machine's networks)
         if (settings.hosting) {
@@ -981,6 +1316,7 @@ bool Netplay::Introduce(uint64_t now, std::string &error) {
                 NetAddress to;
                 if (address(text, to)) {
                     candidates.push_back(to);
+                    socket.Permit(to); // (its IP let through the relay, when there is one)
                 }
             }
             if (candidates.empty()) {
@@ -1037,6 +1373,8 @@ bool Netplay::Introduce(uint64_t now, std::string &error) {
                         if (!text.empty() && std::find(told.begin(), told.end(), text) == told.end() && address(text, to)) {
                             told.push_back(text);
                             candidates.push_back(to);
+                            socket.Permit(to);
+                    socket.Permit(to); // (its IP let through the relay, when there is one)
                         }
                         at = next;
                     }
@@ -1107,7 +1445,7 @@ int Netplay::Waiting(Port &port, std::string &error) {
     if (settings.hosting) {
         int got;
         while ((got = socket.Receive(packet, sizeof(packet), from)) >= 0) {
-            if (TakeStun(packet, got) || got < 5 || memcmp(packet, kMagic, 4)) {
+            if (TakeStun(packet, got, from) || got < 5 || memcmp(packet, kMagic, 4)) {
                 continue;
             }
             Reader in(packet, static_cast<size_t>(got));
@@ -1135,6 +1473,9 @@ int Netplay::Waiting(Port &port, std::string &error) {
                     why = "The two copies of the game are different builds: use the same release on both.";
                 } else if (!in.ok) {
                     continue;
+                } else if (!link && theirTicket &&
+                           std::any_of(links.begin(), links.end(), [&](const Link &l) { return l.ticket == theirTicket; })) {
+                    continue; // (one who came already, by another of their addresses: their LAN's, the internet's, the relay's)
                 } else if (!link && Wanted() == 0) {
                     why = needed > 2 ? "That match is full." : "Someone has joined that match already.";
                 } else if (!link && bringing > Wanted()) {
@@ -1286,14 +1627,17 @@ int Netplay::Waiting(Port &port, std::string &error) {
     if (intro != Intro::Off && intro != Intro::Done) {
         int got;
         while ((got = socket.Receive(packet, sizeof(packet), from)) >= 0) {
-            TakeStun(packet, got);
+            TakeStun(packet, got, from);
         }
         return 0;
     }
     if (!welcomed && now - began > 30000) {
         error = joinCode.empty()
             ? recomp::i18n::TrFormat("The host did not answer. Is it waiting, and can this machine reach it on UDP port {}?", {std::to_string(joinPort)})
-            : recomp::i18n::TrFormat("The host of match {} did not answer over UDP. Check that the host is still waiting. Try another host or a reachable UDP address.", {Spaced(joinCode)});
+            : recomp::i18n::TrFormat("The host of match {} did not answer over UDP. Check that the host is still waiting. Try another host or a reachable UDP address.", {Spaced(joinCode)}) +
+                  (strict == 1 ? std::string("\n\n") + recomp::i18n::Tr("This network looks strict: its router gives each place it sends to a port of its own (a symmetric or carrier-grade NAT), so most direct connections can't be made from it. Try another network, such as a phone's hotspot.")
+                   : strict == 0 ? std::string("\n\n") + recomp::i18n::Tr("This network looks fine for online play, so the host's network may be the one blocking it.")
+                                 : std::string());
         return -1;
     }
     if (welcomed && now - links[0].lastHeard > 10000) {
@@ -1317,7 +1661,7 @@ int Netplay::Waiting(Port &port, std::string &error) {
     }
     int got;
     while ((got = socket.Receive(packet, sizeof(packet), from)) >= 0) {
-        if (TakeStun(packet, got) || got < 5 || memcmp(packet, kMagic, 4)) {
+        if (TakeStun(packet, got, from) || got < 5 || memcmp(packet, kMagic, 4)) {
             continue;
         }
         if (settings.watching && std::none_of(candidates.begin(), candidates.end(), [&](const NetAddress &a) { return a == from; })) continue;
@@ -1613,6 +1957,16 @@ int Netplay::Ping() const {
     return most;
 }
 
+bool Netplay::Relayed() const {
+    const uint64_t now = NowMs();
+    for (const Link &link : links) {
+        if (socket.Through(link.address) || socket.HeardThrough(link.address) || (link.relayHeard && now - link.relayHeard < 5000)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int Netplay::DirectRtt(int machine) const {
     for (const Link &link : links) {
         if (link.machine == machine) return static_cast<int>(std::lround(link.ping));
@@ -1870,6 +2224,7 @@ void Netplay::Take(Link &link, const uint8_t *data, size_t size) {
         }
         return;
     }
+    case kRelay: link.relayHeard = NowMs(); return;
     case kControls: break;
     default: return;
     }
@@ -2017,6 +2372,17 @@ bool Netplay::Ready(uint64_t frame) {
         Take(*link, packet, static_cast<size_t>(got));
     }
     now = NowMs(); // (after what came, each heard at its own time)
+    // (each machine reached through this side's relay: told so every 2 seconds, so its RELAY tag shows too)
+    for (Link &link : links) {
+        if ((socket.Through(link.address) || socket.HeardThrough(link.address)) && now - link.relayNoted >= 2000) {
+            SendTo(link.address, Writer(kRelay).out);
+            link.relayNoted = now;
+        }
+    }
+    if (!relaySaid && Relayed()) {
+        relaySaid = true;
+        fprintf(stderr, "online: the match goes through a relay\n");
+    }
     // (hosting: the start, again, to those whose controls haven't come since)
     for (Link &link : links) {
         if (settings.hosting && !link.started && now - link.greeted > 100) {
@@ -2128,12 +2494,15 @@ void Netplay::Run(Port &port, uint64_t at, bool drawing) {
             players[seats[machine][person]] = k.used[machine][person];
         }
     }
+    // (the host's options of the modes' pages as they were before this frame's events: a rollback runs it with them)
+    if (needed == 2) port.OnlineOptionsBefore(at);
     for (int machine = 0; needed == 2 && machine < machines; ++machine) {
         const auto event = events[machine].find(at);
-        if (event != events[machine].end()) port.OnlineEvent(machine, event->second, at);
+        // (with the board's player the machine plays this frame: its own fighters' rows are that side's, Swap sides)
+        if (event != events[machine].end()) port.OnlineEvent(machine, seats[machine][0], event->second, at);
     }
     const bool versus = set.Counting() && battle::TwoPeopleNow();
-    // (the host's pause for choosing, Port::onlineSetupLog: the game stands still for both)
+    // (a player's pause for changing things in the menu, Port::onlineSetupLog: the game stands still for both)
     const bool runs = !port.OnlinePausedAt(at);
     if (runs) {
         port.machine->drawing = drawing;
@@ -2321,9 +2690,10 @@ void Netplay::PruneEvents() {
 void Netplay::Command(const std::string &text) {
     size_t length = text.size();
     for (const auto &pending : commanded) length += pending.size() + 1;
-    // (a match of two: the modes, the picks and Ready; a match of more: the host's seat changes only)
+    // (a match of two: the modes, the picks, the pauses, the host's options and Swap sides; a match of more: the host's seat
+    // changes only)
     const bool seats = text.rfind("seats=", 0) == 0;
-    if (!text.empty() && length <= 512 && !settings.watching && (needed == 2 ? !seats : seats && CanSeat())) {
+    if (!text.empty() && length <= 512 && !settings.watching && (seats ? CanSeat() : needed == 2)) {
         commanded.push_back(text);
     }
 }
@@ -2381,7 +2751,7 @@ bool Netplay::SeatEvent(const std::string &text, Layout &layout) const {
 // (an event that has come or been made: if it is the host's seat change, from its frame on)
 void Netplay::NoteSeats(int machine, uint64_t at, const std::string &text) {
     Layout layout{};
-    if (machine == 0 && needed > 2 && SeatEvent(text, layout)) seatChanges[at] = layout;
+    if (machine == 0 && SeatEvent(text, layout)) seatChanges[at] = layout;
 }
 
 const Netplay::Layout &Netplay::SeatsAt(uint64_t at) const {
@@ -2404,6 +2774,14 @@ void Netplay::BeginSet() {
         }
     }
     if (!rules.empty()) fprintf(stderr, "online: settled match rules %s\n", rules.c_str());
+    {
+        // (every feature that is on here, as the match begins: two machines' logs side by side show any that differ)
+        std::string on;
+        for (const Feature &feature : TheGame().features) {
+            if (const int value = FeatureValue(feature.name)) on += (on.empty() ? "" : ",") + std::string(feature.name) + "=" + std::to_string(value);
+        }
+        fprintf(stderr, "online: features on here: %s\n", on.empty() ? "none" : on.c_str());
+    }
     if (settings.watching) { // (a viewer has the host's set as of where it came in: Waiting)
         fprintf(stderr, "online: set format %s, %d-%d\n", set.Format().c_str(),
                 set.Score(0), set.Score(1));
@@ -2631,6 +3009,11 @@ Netplay::~Netplay() {
         socket.Send(late.front().to, late.front().data.data(), late.front().data.size());
         late.pop_front();
     }
+    // (the router's forward taken away: the match is over. One still being made is waited for, to be taken away too)
+    if (forwardLookup.valid()) {
+        forward = forwardLookup.get();
+    }
+    portmap::Close(forward);
 }
 
 void Netplay::Leave(bool reopening) {

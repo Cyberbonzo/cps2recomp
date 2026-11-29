@@ -4,6 +4,215 @@
 
 - **The Punisher** gains an optional 16:9 view under **Display → Widescreen**. Players can move into the extra
   space on both sides, and the barrel bonus sight can aim all the way to either edge.
+- **The Ball battle's Widescreen** is its own (on in the Enhanced preset): it widens the court while the Ball battle
+  lasts, and the game's own Widescreen (the Display tab's) is as it was afterwards. Online the host chooses it for both.
+- **A leaner in-game menu**: each tab keeps what a player changes while playing, the most changed first (Game: free
+  play, run-ahead, rewind, practice point, rapid fire; Display: the shader, the picture's shape and scaling...). Set-once
+  settings moved to the launcher: SOCD cleaner, Slowdown, Hidden characters, Straight to the title, SVG pictures, the
+  window, VSync and the picture's drawing, the board's settings (its Board card), the arcade monitor, the video and
+  export sizes. Its Online tab is Host a match and Set format alone (the match's readouts are on the match's own menu
+  and the launcher's Online page). Keyboard only is on the launcher's Controllers page.
+- **Training**: the Dummy's page comes right after Start and Start over; the old Training session switch is gone (Start
+  and Reset already turn a session on and off).
+- **Bests** (Survival, Ring out) can't be set in the menu: only beating them changes them.
+- **The online match's menu is the tabbed menu too**: the same top row (Back, Mute, Leave the match, Resume) and a tab for
+  the match and each of its pages (a mode's own, Network stats), in the CRT look over the game.
+- **Hide names, Hide win streak, Chat text and Online HUD opacity** are set on the launcher's Online page only: no longer
+  in the in-game menus.
+- **The icon** is the two boards alone, no 2 on them (the collection has CPS-1 games as well).
+- **Online Ball battle, from playtesting.** The other player has the Ball battle's page (and the tag team battle's) in
+  the Online menu before the host starts it, so they can choose their own fighter first; before, it came only once the
+  mode ran. The host chooses Widescreen on the Ball battle page for both players, from that page, and both screens
+  take it on the same frame without the court starting again (it is only how much of the court is shown); before, it
+  stayed as the match began. The rules the host set (Tag team, its order, Cross Fever, its meter and Duo controls) show
+  on the online menu only where they are in use, not as a greyed "Off" nobody can change.
+- **Online Ball battle at 4:3: no fighter is missing.** In the Street Fighter II games (World Warrior, Champion
+  Edition, Hyper Fighting, and their variants) a fighter whose colours the game keeps in other sets than 1 and 2 was
+  taken for part of the panel and left out of the picture the 4:3 court is looked at through, so with the host at 4:3
+  one player's character was invisible on both screens. `tools/check_online.sh` now fails a Ball battle whose 4:3
+  picture is missing one (`WIDESCREEN=0:1`, `1:0`).
+- **Street Fighter II (all five CPS-1 games): every fighter shows in the Endless battle, the Ring out, the Model viewer
+  and the Colour editor**, not only Ryu. A fighter is drawn in the colour set of its character, and the sets other than
+  01 and 02 were taken for the panel and left out; the Model viewer also took every set but 01 for another player's,
+  and put the second player where a CPS-1's 512 columns show it again.
+- **Online chat**: a long line goes on to the next instead of off the picture (4:3 above all), lines can be twice as
+  long (120 letters), T (typing a line) shows the last eight said again for whoever looked away between rounds, and
+  **Chat text** (the Online menu, Normal or Small) makes the letters smaller.
+- **An icon**: the A board and B board, stacked. On macOS, Windows, Linux and Android, on each game's window, beside
+  the name in the launcher and at the left of the in-game menu's top row.
+- The menu on a stood-up (vertical) picture fits: its top row no longer runs into itself.
+- **Online modes start at once, with no Ready.** The host's Start begins Ball battle, the tag team battle or a training
+  session for both players straight away. To change their fighter, the other player opens their menu: the game pauses
+  for both, the host's screen says "Bob is changing their settings", and when the menu closes with a fighter changed
+  the mode starts again for both with it (closed with nothing changed, the game just goes on).
+- **The modes' own pages in the online menu.** The Online match page has a page for each mode, as on the Alternative
+  modes page offline: Ball battle, Tag team battle and Training mode, each with its Start and its options. The host
+  sets the options for both; the other player sees them, picks their own fighter, and has the page of the mode being
+  played. The host's changes while a mode is played reach both machines on the same frame.
+- **The host drives online training.** Every Training mode option is the host's on both screens, hit boxes, frame data,
+  the frame meter, the input display and the readouts as well as the refills and fixed damage, and the host changes
+  them while playing. Before, each player had their own display aids, so the other player saw no hit boxes unless they
+  had turned them on themselves.
+- **A Network stats page in the online menu**: the network readout, Ping, Show direct link RTT, the input delay readout
+  and Input during network waits, out of the Online match page's way. Keyboard only is no longer on the online menu
+  (it is a Game page setting, kept as set before the match).
+- **Online names always along the top.** The Names shown option is gone: each side's names and win streak are on one
+  line along the top of the picture, where they never cover the life bars. Hide names and Hide online win streak stay.
+  Both players need this version (online protocol 22).
+- **The fighters stay drawn all over the Ball battle's court in The World Warrior, Champion Edition and Hyper
+  Fighting (and its CSL editions).** These games run on the older CPS-1 board, which places its sprites across only 512
+  columns, but their courts were made as wide as the stages are drawn (up to 768). A fighter who walked out towards a
+  court's ends disappeared, or was drawn on the other player's side, and on some stages player 1 was hardly seen at
+  all, online and off. Their courts are now the widescreen picture, 512 columns, on every stage, where the board draws
+  everything.
+- **Full screen and Widescreen are set once, for every game.** They were on each game's own page, so a player set them
+  again for every game. They are now a Display card on the launcher's Games page, kept for all the games; a game that
+  has no widescreen ignores that switch. Each game starts as the Games page says, and `--fullscreen` / `--window` on the
+  command line still decide for a run. Widescreen switched in a game's own menu is kept there too. The first time, the
+  launcher takes the values of the game you played last that had them set, so what you had carries over. (A change to
+  recomp-common, which other launchers share: `Toggle::global`.)
+- **A chime when someone invites you.** The launcher plays a short two-tone chime when a player in the waiting room
+  invites you to a match, once for each invitation, and not while Muted is on.
+- **A new launcher, in the in-game menu's look**: tabs along the top (Library, Online, Settings, Controllers, Multi game;
+  LB/RB go through them) and your games as a grid of pictures, each game's last screen when you quit it, with the one
+  chosen beside them: Play, Host online, Full screen, Widescreen, and its own page. Finding your ROM sets, updates and
+  the language are on the Settings tab.
+- **The launcher shows only what is set before a game starts**: the window, how the picture is drawn, the arcade
+  monitor's mode and what a host sets before hosting, on its Settings page (once Features); the board's own settings in
+  a card on each game's page; Keyboard only on the Controllers page. Training, the modes, cheats, shaders, the online
+  readouts and every other option are in the in-game menu, where they can be tried on the picture.
+- **The in-game menu in tabs.** Back, Save state, Load state, Slot, Reset game, Quit game and Resume stay in a row at
+  the top; every option is under one of nine tabs, the same in every game: Game, Display, Sound, Online, Training,
+  Modes, Stage, Cheats and Capture. LB/RB (or Q/E) change tab, X (or Delete) puts an option back as the Enhanced preset
+  has it, Left/Right set a switch, and the mouse reaches everything. An option changed from that preset is marked, and
+  each tab says how many it has. Beside the options: what the one chosen does, and its choices. Reset game and Quit
+  game ask for a second press.
+- **A CRT look for the menu**: on an arcade monitor, the menu is drawn at the board's own
+  resolution in capitals, with a solid bar for the row chosen and one tab at a time, sharp on a 15 kHz screen.
+- **CRTs with one setting, nothing to install**: the Arcade monitor page's six options are now two, **CRT output**
+  (Off, TV, Arcade monitor) and **CRT screen** (Auto finds the CRT by its low-resolution desktop). On Windows the game
+  makes its own mode with Switchres as it starts, 2560 x 224 at exactly 59.637 Hz, as GroovyMAME does, so CRT Emudriver
+  with EDID emulation is all it needs: no VMMaker modes. It always goes full screen on the CRT (it used to open a
+  window too large for the TV, spilling onto the other screen, when full screen was off), synced to the screen with the
+  menu compact. Set it again on the launcher: the old options are not carried over.
+- **CRT picture**: the picture's size and place on the CRT, set on the CRT itself from the menu (Display > Arcade
+  monitor): a test grid, the d-pad to move it, the shoulders to make it narrower or wider. The mode's own timings, as
+  GroovyMAME's geometry, never scaled; kept for every game on the computer.
+- **Less input lag with VSync on, full screen on Windows**: each frame's controls are read as late before the screen's
+  refresh that shows it as the port can (a frame delay, as on an arcade monitor), instead of just after the frame
+  before. The game keeps the board's pace and every frame goes up at the refresh it did; up to most of a refresh of
+  waiting is taken out of the controls' lag (at 120 and 144 Hz, less). The input lag readout's port time
+  now runs to that refresh.
+
+## 1.6.0-beta.7
+
+**Online play that connects where it couldn't, training online, and the Alphas' training in the Street Fighter IIs.**
+A player behind a strict router, or a firewall that stops direct connections, now reaches the others through a relay
+(RELAY by the ping), and the game asks the home router to open a port by itself, as Fightcade does, so more matches
+are made directly. The host can start a training session for both players online. The Street Fighter II games get the
+Alphas' training aids and the Ball battle, and online Ball battle no longer goes out of sync; Marvel vs. Capcom gets
+the Ball battle, throw techs, a computer-played dummy and a ring out the computer plays; the dummy's guard has new
+choices in every fighting game; and Alpha 3 gets air recovery and an infinite guard gauge. Pre-release, as
+1.6.0-beta.6 was.
+
+**Known issue:** in Vampire Savior 2 and Vampire Hunter 2, widescreen shows a blank strip at one end of ten of the other
+games' stages, as in earlier releases: Darkstalkers' and Night Warriors' Demitri's, Night Warriors' Donovan's, Alpha 2's
+Dan's, Alpha 3's Ken's, Sodom's, Guy's and Dhalsim's, Super Turbo's Dee Jay's, and Cyberbots' space stage (#436). Their
+own stages, and every other game, are not affected.
+
+- **Online Ball battle no longer goes out of sync as a game begins.** With some fighters and stages (Hyper Street
+  Fighter II's most of all, Champion Edition's and Alpha 3's now and then) the two players' games came apart on the
+  frame the court began, and the match was stopped as a desync.
+- **Ball battle in Marvel vs. Capcom** (Alternative modes > Ball battle): the ball game, one character a side (no tags,
+  special partners or Duo Team Attacks while it is played; the partner rests off the picture). The ball's hits are the
+  game's own (its reels, knock-downs and guards); the court is as wide as each stage is drawn, up to 768 columns.
+- **Ball battle in the Street Fighter IIs**: Super Turbo, Super Street Fighter II, The World Warrior, Champion Edition,
+  Hyper Fighting (and its CSL editions) and Hyper Street Fighter II get the ball game on the Alternative modes page:
+  each fighter on a half, attacks sending the big ball past the other for a point, first to 3, 5 or 10, the whole
+  court as wide as each stage is drawn.
+- **The World Warrior: the battle modes offer its eight world warriors only.** M. Bison or Sagat as a fighter there
+  (picked, or at random) left the game running off into nothing as the fight began.
+- **The Street Fighter II games: the Alphas' training aids** (Super Turbo, Super Street Fighter II, Champion Edition,
+  Hyper Fighting, the World Warrior, Hyper Street Fighter II and the CSL editions). **Throw range** (with hit boxes on):
+  the box of the throw each player last tried, and the other's place to be thrown by, a yellow bar; the throw reaches
+  when the bar is in the box. **Fixed damage**: no random part in a hit's damage (nor a throw's, where the game has
+  one). The dummy now **guards high or low by the game's own rule** for each attack: it crouched against everything
+  before, so a jump-in always hit it; "Standing only" and "Crouching only" let through what the game lets through.
+  It **mashes out of stun** (a stun lasts about a third as long), and can be **played by the game's own computer
+  player**. In Super Turbo (and Hyper's Super Turbo characters) it also **softens throws**, for half the damage.
+  These games have no quick rise or other way to get up, so the dummy's "Gets up" choice isn't there.
+- **Super Street Fighter II, Champion Edition, Hyper Fighting, the World Warrior and the CSL editions: hit boxes fixed.**
+  Attack and pushing boxes were read from Super Turbo's places in the box tables, which these games lay out their
+  own way, so they showed in the wrong place or not at all (Champion Edition drew no attack boxes).
+- **Online: the router opens a port by itself**, as Fightcade and most online games have it. Hosting or joining, the
+  game asks the home router (by UPnP or NAT-PMP, which most home routers have on) to forward a port to it, and tells
+  the other player that address too, so a router that stops hole punching still lets the match be made directly,
+  without the relay's delay. Nothing is set in the router's settings. The forward is taken away when the match is
+  over (and lasts two hours at most). `logs/game.log` says whether the router made it, or why not (no UPnP, the port
+  taken, another router in front); a router that makes the forward but won't say its own address gets the one the STUN servers saw. `--net-forward off` doesn't ask. Also in the log: the build's commit, and the
+  STUN check's end when it has no verdict (how many servers answered, or that no UDP answer came back: a firewall), the game's socket, the first send the system refuses (with why), and every feature on at the match's start (two logs side by side show a setting that differs, for a desync).
+- **Marvel vs. Capcom: more training, and a ring out the CPU plays.** The dummy techs throws (off, always, at
+  random), guards high or low by the game's own rule for each attack, and can be played by the game's own computer
+  player. New aids: a stun readout and fixed damage (no random part in a hit's damage). In the ring out the CPU now
+  plays for the ring out: it walks you towards an end, throws or sweeps you over it, and gets out of its own corner,
+  more or less often by its difficulty. (The game has no air recovery input, no rolls after a knock-down and no
+  dizzy to mash out of, so those dummy choices aren't offered.)
+- **Training online** (every fighting game). In a two-person match the host's Esc menu has **Start Training**: the
+  board starts again, each player chooses their own character, and the fight has no clock and no knock-outs. The host's
+  Training mode settings apply to both (health and gauge refills, fixed damage). Hit boxes, frame data, the frame meter,
+  the input display and the readouts are each player's own, on their Online match page. Either player starts the round
+  over for both (Backspace or a gamepad's left shoulder, the stick choosing the place). There's no dummy online. Both
+  players need this version (protocol 21).
+- **Hit boxes no longer change the game's timing.** Drawing them, the readouts and what the dummy looks at read the
+  game's memory through the processor's bus, which counted wait states and moved the program's clock a little. These
+  reads now count none.
+- **Street Fighter Alpha 3: Infinite guard gauge** (Training mode page). Both players' guard gauge stays full, so no
+  guard is crushed, and stays the size the round began with (a guard crush or an Alpha counter makes it smaller). It's
+  the only game in the collection with a guard gauge.
+- **Online: a relay for networks that stop direct connections**. A player
+  behind a strict router (a symmetric or carrier-grade NAT) couldn't reach anyone, or be reached. Each copy now also
+  takes an address on Cloudflare's TURN relay, said with its others; a match that can be made directly is made
+  directly, as before, and only a player who can't be reached otherwise is answered through the relay (a little
+  more delay, the same rollback). Older copies play with this one as before, and reach a strict player through their
+  relay too. The relay is asked on UDP port 3478, then on 443 if that gets no answer (networks that let only the
+  web's ports through), and keeps its address through a minute or two of lost answers mid-match. RELAY by the ping,
+  on both sides, while the match goes through it. `--net-relay only` sends everything through it, to try it. Also: a player reaching the host by two of
+  their addresses at once (their network's and the internet's) is no longer turned away as a second player.
+- **Online: a strict network said so.** When a player can't reach the host, the message now says whether
+  their own network is the likely cause: a router that gives each place it sends to a port of its own (a
+  symmetric or carrier-grade NAT, common on phone networks, some home internet and school or work wifi) stops most
+  direct connections, and the message says to try another network, such as a phone's hotspot; a network that looks
+  fine points at the host's instead. The host's waiting line says "strict network" too. The game asks two STUN
+  servers where they see it and compares their answers (at most half a second more before the code shows).
+- **The dummy's guard: First hit only, Standing only, Crouching only** (every fighting game). Dummy → Guards gains three
+  choices. **First hit only** guards an attack, then lets what follows it through until a second has gone by with nothing
+  and a new attack begins, to show whether a string or a frame trap leaves a gap. (Hits that land while it still
+  reels from the guarded one are guarded by the game itself, as on the board.) **Standing only** and **Crouching only**
+  always guard, but in that pose, so that lows, or overheads and jump-ins, get through.
+- **The dummy's "After a hit" counts only hits that landed** (every fighting game). A guarded hit used to count too,
+  so once it had guarded something it went on guarding, and the first hit of the next string never landed.
+- **Street Fighter Alpha 3: the dummy's guard fixed.** "After a hit" never guarded: the game's hits weren't counted
+  for the training session, so the combo readout showed nothing either. Both now work. "Always" crouched against
+  everything but overheads, standing jabs included. It now stands as a player would, and crouches only against lows.
+- **Street Fighter Alpha 3: the dummy recovers in the air.** A new Dummy choice, **Air recovery**: Off, Neutral,
+  Forward, Back, or At random (one of the four, off included, for each juggle). Hit into the air, player 2 presses two
+  punches as soon as the game allows a recovery, with the stick held the way chosen. Neutral keeps the hit's drift,
+  Forward is a short low hop that lands close, and Back drifts quickly away. The game's own rules decide when a
+  recovery is allowed: only after the attacker has recovered from the move that hit, and for a juggle only while
+  still going up, so a dragon punch or a heavy anti-air never allows one.
+- **Street Fighter II, Champion Edition and Hyper Fighting: M. Bison's faster stage tune** has its own file name,
+  `bison_later` (tune 84, from the games' own table of low-health tunes by stage), in the soundtrack folder's `songs.txt`
+  and [docs/SONGS.md](docs/SONGS.md). Before, it was the one faster stage tune left out of the list (a file named
+  `84` still replaced it).
+- **Online: the host changes the teams in 2 vs 1, 1 vs 2 and 1 vs 1 too** (Swap sides came only to matches of four,
+  #448). The host's in-game menu (Online page) now has, in Marvel vs. Capcom's 2 vs 1 and 1 vs 2,
+  **Change teams** (who plays alone) and **Swap partners** (which of the two goes first),
+  and in 1 vs 1 **Swap sides** (the host was always player 1). Each names the teams it makes; everyone moves on the
+  same frame without leaving, keeps their own controller, and the set's score and win streaks start again. Only the
+  host can do it: the others ask in the chat. In 1 vs 1 the ball battle's and tag team's fighter picks go with the side.
+  Also: in 2 vs 2 with the Four-player team order on P1/P2 vs P3/P4, Swap sides and Change partners moved the wrong
+  people (they took P1/P3 vs P2/P4), and the teams they named were wrong. Both players of a 1 vs 1 need this version
+  (protocol 20).
 - **Stage page: another game's stage without its ROM set** is now the game's own choice. Before, every round was
   fought on the game's first stage with nothing drawn over it (Apocalypse's lair in X-Men vs. Street Fighter, and
   the same in every fighting game). Online it is as before: both sides fight on the first stage, each drawing the

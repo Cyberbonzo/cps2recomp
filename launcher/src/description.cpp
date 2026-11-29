@@ -8,6 +8,7 @@
 // that tools/gamecfg.py --collection writes from them all.
 
 #include "launcher.h"
+#include "../../assets/icon/icon_png.h"
 
 #include "romcheck.h"
 #include "../../games/mvsc/gauge_settings.h"
@@ -19,6 +20,8 @@
 #include "../../port/netplay.h"
 
 #include <algorithm>
+#include <cctype>
+#include <deque>
 #include <deque>
 #include <filesystem>
 #include <string>
@@ -30,7 +33,8 @@ namespace {
 // A game, as its game.cfg tells it
 struct GameInfo {
     const char *id, *name, *rom_set, *rom_parent, *rom_name, *program, *graphics, *sound_program, *samples, *key;
-    // Features whose switch is on the first page, under "Full screen" (game.cfg's `display`): name|Title|What it
+    // Features whose switch is on the launcher's Display card, under "Full screen" (game.cfg's `display`; the collection's
+    // is one setting for every game, on its Games page): name|Title|What it
     // says, with || between two of them (the game leaves these out of the list it gives for the Features page:
     // runtime/game.h, kFeatureFirstPage)
     const char* display;
@@ -56,9 +60,35 @@ struct GameInfo {
     // The game it is a mod of (game.cfg's mod_of: that game's id; "": none). The launcher lists it under that game's
     // row, which opens and closes (launcher::CollectionGame::mod_of)
     const char* mod_of;
+    // The kind of game, for the Library's Genre filter (game.cfg's genre: Fighting, Beat-'em-up, Shoot-'em-up, Puzzle,
+    // Action; launcher::CollectionGame::genre)
+    const char* genre;
+    // When it came out, for the Library's sorts (game.cfg's released: YYYY-MM or YYYY-MM-DD; ""): the date in its
+    // set's name, "(USA 940520)", where it has none
+    const char* released;
 };
 #ifdef LAUNCHER_COLLECTION
 const GameInfo* game_of_set(const char* set);
+// When a game came out (GameInfo::released): game.cfg's, else the board's date in its set's name ("(Japan 970519)":
+// 1997-05-19); nullptr: neither
+const char* released_of(const GameInfo& game) {
+    static std::deque<std::string> kept;  // (the launcher keeps the pointer)
+    if (*game.released) {
+        return game.released;
+    }
+    const std::string name = game.rom_name;
+    const size_t close = name.rfind(')');
+    if (close == std::string::npos || close < 6) {
+        return nullptr;
+    }
+    const std::string date = name.substr(close - 6, 6);
+    if (!std::all_of(date.begin(), date.end(), [](unsigned char c) { return std::isdigit(c); }) || name[close - 7] != ' ') {
+        return nullptr;
+    }
+    const int year = std::stoi(date.substr(0, 2));
+    kept.push_back(std::to_string(year >= 70 ? 1900 + year : 2000 + year) + "-" + date.substr(2, 2) + "-" + date.substr(4, 2));
+    return kept.back().c_str();
+}
 const GameInfo* game_of_id(const std::string& id);
 // The ids in a list of them (game.cfg's guests)
 std::vector<std::string> ids_in(const char* list) {
@@ -338,6 +368,16 @@ launcher::Description describe_game(const GameInfo& game) {
     const std::string set = sets_named(game);
     d.original = "in the arcade";
     d.file_heading = "ROM SET";
+    // (the launcher shows only what is set before a game starts: port/main.cpp's LauncherFeatureList marks them; the
+    // board's own settings are a card on each game's page, Keyboard only is on the Controllers page, everything else
+    // is the in-game menu's)
+    d.launcher_features_only = true;
+    d.icon_png = kIconPng; // (assets/icon: the window's, and beside the name in the top bar)
+    d.icon_png_size = kIconPngSize;
+    d.board_category = "Board";
+    d.controller_features = {"keyboard_only"};
+    d.features_name = "Settings";
+    d.layout = launcher::Description::Layout::Tabs;  // (the in-game menu's look: tabs along the top, the games as a grid)
     // (a game that names its own buttons is not a fighting game, and has no training mode; the collection's controls,
     // which its first game's description gives, are for every game, the fighting games among them)
     const bool fighting = !*game.buttons;
@@ -455,9 +495,11 @@ launcher::Description describe_game(const GameInfo& game) {
     d.online.delay_argument = "--launcher-net-delay"; // global fallback; an explicit --net-delay still wins
     d.online.delay_own = true; // (each machine its own: Host and Join both pass it, port/netplay.cpp)
     d.online.delay_default = port::Netplay::kDefaultDelay;
-    d.display = {{"fullscreen", "Full screen", "F11 switches while playing.", false, nullptr}};  // (a window unless asked)
+    // (every one is global in the collection: one setting on the Games page for every game, and a game that has no
+    // Widescreen ignores it; recomp-common's Toggle::global)
+    d.display = {{"fullscreen", "Full screen", "F11 switches while playing.", false, nullptr, true}};  // (a window unless asked)
     for (const FeatureSwitch& one : switches) {
-        d.display.push_back({keep(one.name), keep(one.title), keep(one.detail), false, nullptr});
+        d.display.push_back({keep(one.name), keep(one.title), keep(one.detail), false, nullptr, true});
     }
     // (its own table: a collection's game has the one every game shares, Collection::bindings, unless it is given a
     // layout of its own on the Controllers page)
@@ -546,7 +588,12 @@ const launcher::Collection& launcher::describe_collection() {
         for (const GameInfo& game : kGames) {
             c.games.push_back({game.id, game.name, game.id, "", describe_game(game), *game.series ? game.series : nullptr, nullptr, nullptr,
                                nullptr, *game.mod_of ? game.mod_of : nullptr});
+            c.games.back().genre = *game.genre ? game.genre : nullptr;
+            c.games.back().released = released_of(game);
         }
+        // (the Library's links, above its filters: the community's and the source's)
+        c.repo_url = "https://github.com/tmcleroy/cps2recomp";
+        c.repo_title = "Source on GitHub";
         c.bindings = shared_table().table;
         // The Multi game page: the fighting games' endless battle (fight/battle.h), each game's every stage once and
         // then the next game's (--multi endless:shuffle:SECONDS or endless:scroll:SPEED)
@@ -591,10 +638,10 @@ const launcher::Collection& launcher::describe_collection() {
             {"time", "Each stage for", "Shuffle: how long they fight on a stage before it fades into the next.",
              {"30 seconds", "1 minute", "2 minutes", "3 minutes", "5 minutes"}, 1, "stages", 0},
             {"speed", "Scroll speed", "Scroll: how fast the stages go by.", {"Slow", "Medium", "Fast"}, 1, "stages", 1},
-            {"screen", "Screen", "Every game full screen, or every game in a window, or each as its own Full screen switch has it. For this run only.",
-             {"Full screen", "Window", "As each game is set"}},
-            {"picture", "Picture", "Every game in widescreen, or every game 4:3, or each as its own Widescreen switch has it. For this run only.",
-             {"Widescreen", "4:3", "As each game is set"}},
+            {"screen", "Screen", "Every game full screen, or every game in a window, or as the Display card on the Games page has it. For this run only.",
+             {"Full screen", "Window", "As the Display card has it"}},
+            {"picture", "Picture", "Every game in widescreen, or every game 4:3, or as the Display card on the Games page has it. For this run only.",
+             {"Widescreen", "4:3", "As the Display card has it"}},
             // (the Display page's own, port/main.cpp: every game has them, and every endless battle invisible walls)
             {"walls", "Invisible walls", "With widescreen: every game played exactly as on the board, behind walls that are not seen, or every game "
              "to the wide picture's edges, or each as its own Display page has it. For this run only.",

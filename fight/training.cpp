@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 namespace cps2recomp::fight {
 
@@ -166,12 +167,19 @@ void RegisterDummy(const DummyOptions &options) {
                              kFeatureExclusive});
     game.features.push_back({"dummy_replay_any", "Dummy", "Replay any slot",
                              "Player 2 does what was recorded, over and over, each time from a slot picked at random.", kFeatureExclusive});
+    game.features.push_back({"dummy_coin_keys", "Dummy", "Coin records and replays",
+                             "While fighting, player 1's Coin: tapped twice, Record starts (tapped twice again: it stops); tapped "
+                             "once, Replay (while recording: the recording stops and plays at once; while replaying: it stops). "
+                             "Player 2 goes back to what it was doing before.",
+                             kFeatureEnhanced});
     game.features.push_back({"dummy_slot", "Dummy", "Recording slot", "Which of three recordings Record makes and Replay plays.", 0,
                              {"1", "2", "3"}});
     game.features.push_back({"dummy_guard", "Dummy", "Guards",
                              "Player 2 guards player 1's attacks, standing or crouching as each needs: always; only for a moment "
-                             "after being hit (to see whether a combo really is one); or one attack in two, at random.",
-                             0, {"Off", "Always", "After a hit", "At random"}});
+                             "after being hit (to see whether a combo really is one); one attack in two, at random; only the "
+                             "first attack and not the ones that follow it (to see whether a string or a frame trap leaves a "
+                             "gap); or always, but only standing or only crouching (so that lows, or overheads and jump-ins, hit).",
+                             0, {"Off", "Always", "After a hit", "At random", "First hit only", "Standing only", "Crouching only"}});
     if (!options.guardActions.empty()) {
         std::vector<const char *> names = {"Nothing"};
         for (const auto &action : options.guardActions) {
@@ -197,6 +205,14 @@ void RegisterDummy(const DummyOptions &options) {
         }
         names.push_back("At random");
         game.features.push_back({"dummy_getup", "Dummy", "Gets up", options.getUpWords, 0, names});
+    }
+    if (!options.airRecovery.empty()) {
+        std::vector<const char *> names = {"Off"};
+        for (const auto &action : options.airRecovery) {
+            names.push_back(action.name);
+        }
+        names.push_back("At random");
+        game.features.push_back({"dummy_air_recovery", "Dummy", "Air recovery", options.airRecoveryWords, 0, names});
     }
     // (all of them training aids: the dummy is player 2 only in a training session)
     for (size_t n = first; n < TheGame().features.size(); n++) {
@@ -252,7 +268,72 @@ void Dummy::Afresh() {
     m_g.down = false;
 }
 
+namespace {
+    // The dummy's ways that are one of a kind (stands, crouches, jumps, records, replays, the game's computer...): the
+    // one on, or nullptr
+    const char *DummyWay() {
+        for (const Feature &feature : TheGame().features) {
+            if ((feature.flags & kFeatureExclusive) && !strcmp(feature.category, "Dummy") && FeatureOn(feature.name)) {
+                return feature.name;
+            }
+        }
+        return nullptr;
+    }
+    bool RecordOrReplay(const char *way) {
+        return way && (!strcmp(way, "dummy_record") || !strcmp(way, "dummy_replay") || !strcmp(way, "dummy_replay_any"));
+    }
+    // For now only (settings.ini keeps the player's own choice): this way on, the others of its kind off
+    void SetDummyWay(const char *name) {
+        for (const Feature &feature : TheGame().features) {
+            if ((feature.flags & kFeatureExclusive) && !strcmp(feature.category, "Dummy")) {
+                SetFeatureForNow(feature.name, name && !strcmp(feature.name, name) ? 1 : 0);
+            }
+        }
+    }
+}
+
+void Dummy::CoinKeys(uint16_t &one, bool fighting) {
+    if (!FeatureOn("dummy_coin_keys")) {
+        return;
+    }
+    const bool held = (one & kPanelCoin) != 0;
+    if (fighting) {
+        one &= static_cast<uint16_t>(~kPanelCoin); // (the game hears nothing of it while fighting)
+    }
+    if (RunningAhead()) {
+        return;
+    }
+    Taps &t = m_taps;
+    const bool pressed = held && !t.held;
+    t.held = held;
+    if (!fighting) {
+        t.count = 0;
+        return;
+    }
+    if (pressed) {
+        t.count++;
+        t.since = 0;
+    } else if (t.count) {
+        t.since++;
+    }
+    const bool recording = FeatureOn("dummy_record");
+    const bool replaying = FeatureOn("dummy_replay") || FeatureOn("dummy_replay_any");
+    if (!recording && !replaying) {
+        t.before = DummyWay(); // (what to go back to)
+    }
+    if (t.count >= 2) {
+        // Twice: record (or, recording, stop: back to what it was doing)
+        t.count = 0;
+        SetDummyWay(recording ? t.before : "dummy_record");
+    } else if (t.count == 1 && t.since > kTapWindow) {
+        // Once: replay (while recording: what was just recorded); replaying, stop
+        t.count = 0;
+        SetDummyWay(replaying ? t.before : "dummy_replay");
+    }
+}
+
 void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
+    CoinKeys(one, view.fighting);
     const bool record = FeatureOn("dummy_record");
     const bool replayAny = FeatureOn("dummy_replay_any"), replay = FeatureOn("dummy_replay") || replayAny;
     if (record && !m_g.recording) {
@@ -349,14 +430,25 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
 
     // Guarding: when the game's own test says something is near enough to guard: away from player 1, standing or
     // crouching as the attack needs. (Holding away all the time would walk it into the corner.)
-    const int guard = FeatureValue("dummy_guard"); // 1 always, 2 after the first hit, 3 at random
+    // 1 always, 2 after the first hit, 3 at random, 4 the first hit only, 5 always standing, 6 always crouching
+    const int guard = FeatureValue("dummy_guard");
     const bool inRange = guard && !busy && view.attackInRange;
+    // (frames since it last reeled from a hit that landed, and from a guarded one: "after a hit" goes by hits that
+    // landed only, so a guarded string does not keep it guarding)
+    m_g.sinceHurt = doing == Doing::HitStun || doing == Doing::Held ? 0 : std::min(m_g.sinceHurt + 1, 1 << 20);
+    m_g.sinceGuarded = doing == Doing::GuardStun ? 0 : std::min(m_g.sinceGuarded + 1, 1 << 20);
     if (inRange && !m_g.inRange) {
-        m_g.guardThis = guard == 1 || (guard == 2 && view.sinceHit < kGuardAfterHit) || (guard == 3 && (Random() & 0x100));
+        m_g.guardThis = guard == 1 || guard >= 5 || (guard == 2 && m_g.sinceHurt < kGuardAfterHit) ||
+                        (guard == 3 && (Random() & 0x100)) ||
+                        (guard == 4 && m_g.sinceGuarded > kFirstHitQuiet && m_g.sinceHurt > kFirstHitQuiet);
     }
     m_g.inRange = inRange;
-    if (inRange && (m_g.guardThis || doing == Doing::GuardStun)) {
-        held = static_cast<uint16_t>(away | (view.guardStanding ? 0 : kStickDown));
+    if (guard == 4 && doing == Doing::GuardStun) {
+        m_g.guardThis = false; // (the first one guarded: what follows it is let through, until a quiet moment)
+    }
+    if (inRange && (m_g.guardThis || (doing == Doing::GuardStun && guard != 4))) {
+        const bool standing = guard == 5 || (guard != 6 && view.guardStanding);
+        held = static_cast<uint16_t>(away | (standing ? 0 : kStickDown));
     }
     // While guarding a hit
     if (doing == Doing::GuardStun) {
@@ -398,6 +490,24 @@ void Dummy::BeforeFrame(uint16_t &one, uint16_t &two, const DummyView &view) {
         if (getUp >= 1 && getUp <= ways) {
             held = g_options.getUp[getUp - 1].held(m_g.stunFrames, towards, away);
         }
+    }
+    // Hit into the air: recovering there (added to a quick rise's buttons, when both are chosen: the game takes
+    // whichever comes first)
+    const int airWays = static_cast<int>(g_options.airRecovery.size());
+    if (airWays && view.juggled) {
+        if (m_g.juggledFrames++ == 0) {
+            m_g.airPick = static_cast<int32_t>(Random() % static_cast<uint32_t>(airWays + 1)); // (at random: per juggle)
+        }
+        int air = FeatureValue("dummy_air_recovery");
+        if (air == airWays + 1) {
+            air = m_g.airPick;
+        }
+        if (air >= 1 && air <= airWays) {
+            const uint16_t does = g_options.airRecovery[air - 1].held(m_g.juggledFrames - 1, towards, away);
+            held = static_cast<uint16_t>((down ? held : 0) | does);
+        }
+    } else {
+        m_g.juggledFrames = 0;
     }
     two = static_cast<uint16_t>(keep | held);
 }

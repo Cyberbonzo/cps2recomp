@@ -43,11 +43,15 @@ check-widescreen: port
 else
 
 .PHONY: check audit example smoke check-common check-socd clean games collection collection-app android
-check: audit check-common check-first-to check-movie check-socd smoke
+check: audit check-common check-first-to check-fighter-sets check-movie check-socd smoke
 
 .PHONY: check-first-to
 check-first-to:
 	@sh tools/check_first_to.sh
+
+.PHONY: check-fighter-sets
+check-fighter-sets:
+	@sh tools/check_fighter_sets.sh
 
 audit:
 	@tools/audit.sh
