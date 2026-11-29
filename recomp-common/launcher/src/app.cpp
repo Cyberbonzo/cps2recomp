@@ -4483,12 +4483,7 @@ void App::find_card(float width) {
 
 void App::library_page(float width) {
     if (tabbed()) {
-#ifdef LAUNCHER_UPDATE_REPO
-        // (above the games, new version or not, as the Sidebar layout's Games page has it: the version, Check now,
-        // Update when there is one)
-        update_card(std::min(width, px(kContentMaxWidth)), true, true);
-#endif
-        library_grid(width);
+        library_grid(width);  // (the update card is in its Update drawer)
         return;
     }
     const ui::Palette& p = ui::palette();
@@ -6768,8 +6763,9 @@ std::vector<size_t> App::mods_in_library(size_t which) const {
 void App::library_grid(float width) {
     const ui::Palette& p = ui::palette();
     ImDrawList* list = ImGui::GetWindowDrawList();
-    // Above the grid (below the update card, library_page): the links, then the filters (search; every board's games or one's; only those set up;
-    // a series, or Other: the games in none of those)
+    // Above the grid: the links, then two drawers, closed until opened: Update (the update card; it opens by itself
+    // when a new version is found) and Filter (search; every board's games or one's; only those set up; a series,
+    // or Other: the games in none of those)
     {
         const ImVec2 start = ImGui::GetCursorScreenPos();
         float line_x = 0, line_y = 0;
@@ -6812,77 +6808,118 @@ void App::library_grid(float width) {
             library_links(width);
             line_y += px(30);
         }
-        // The search (by name or series; Esc empties it)
-        ImGui::SetCursorScreenPos(start + ImVec2(0, line_y));
-        const float box = std::min(px(300), width * 0.45f);
-        ImGui::PushID("##library-search");
-        ui::search_box("##search", library_search_, sizeof library_search_, "Search games", box / ui::scale());
-        ImGui::PopID();
-        line_x = box + px(12);
-        std::vector<std::string> boards = hardwares();
-        const std::string now = hardware_chosen();
-        if (!boards.empty()) {
-            if (pill("##all", Tr("All"), now.empty())) {
-                prefs_.set("games", "hardware", "");
-                forget_filters();
-                prefs_.save();
-                group_order();
+        // A drawer's header: its name and a chevron (down while closed, up while open); `lit`: in the accent colour
+        // (a new version; a filter on while the drawer is closed)
+        const auto drawer = [&](const char* id, const char* label, bool& open, bool lit) {
+            const ImVec2 text = ui::text_size(label, Font::Semibold, ui::size::kBody);
+            const ImVec2 size(text.x + px(52), px(34));
+            const ImVec2 at = start + ImVec2(0, line_y);
+            ImGui::SetCursorScreenPos(at);
+            if (ImGui::InvisibleButton(id, size, ImGuiButtonFlags_EnableNav)) {
+                open = !open;
             }
-            for (size_t i = 0; i < boards.size(); i++) {
-                ImGui::PushID(static_cast<int>(i));
-                if (pill("##board", boards[i], now == boards[i])) {
-                    prefs_.set("games", "hardware", boards[i]);
+            const bool hovered = ImGui::IsItemHovered();
+            list->AddRectFilled(at, at + size, hovered ? p.control_hover : p.control, px(8));
+            if (ImGui::IsItemFocused() && ui::focus_shown()) {
+                list->AddRect(at - ImVec2(px(3), px(3)), at + size + ImVec2(px(3), px(3)), p.accent, px(11), px(2));
+            }
+            if (hovered) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            }
+            const ImU32 ink = lit ? p.accent : p.text;
+            ImGui::SetCursorScreenPos(at + ImVec2(px(14), (size.y - text.y) / 2));
+            ui::text(label, Font::Semibold, ui::size::kBody, ink);
+            ui::chevron(at + ImVec2(size.x - px(20), size.y / 2), px(10), ink, !open);
+            line_y += size.y + px(10);
+        };
+#ifdef LAUNCHER_UPDATE_REPO
+        if (update_news() && !update_opened_) {
+            update_open_ = update_opened_ = true;  // (once: closed again, it stays closed)
+        }
+        drawer("##update-drawer", Tr("Update"), update_open_, update_news());
+        if (update_open_) {
+            ImGui::SetCursorScreenPos(start + ImVec2(0, line_y));
+            const float top = ImGui::GetCursorScreenPos().y;
+            update_card(std::min(width, px(kContentMaxWidth)), true, true);
+            line_y += ImGui::GetCursorScreenPos().y - top;
+        }
+#endif
+        const bool filtering = library_search_[0] != 0 || !library_series_.empty() || !hardware_chosen().empty();
+        drawer("##filter-drawer", Tr("Filter"), filter_open_, filtering && !filter_open_);
+        if (filter_open_) {
+            // The search (by name or series; Esc empties it)
+            ImGui::SetCursorScreenPos(start + ImVec2(0, line_y));
+            const float box = std::min(px(300), width * 0.45f);
+            ImGui::PushID("##library-search");
+            ui::search_box("##search", library_search_, sizeof library_search_, "Search games", box / ui::scale());
+            ImGui::PopID();
+            line_x = box + px(12);
+            std::vector<std::string> boards = hardwares();
+            const std::string now = hardware_chosen();
+            if (!boards.empty()) {
+                if (pill("##all", Tr("All"), now.empty())) {
+                    prefs_.set("games", "hardware", "");
                     forget_filters();
                     prefs_.save();
                     group_order();
                 }
-                ImGui::PopID();
+                for (size_t i = 0; i < boards.size(); i++) {
+                    ImGui::PushID(static_cast<int>(i));
+                    if (pill("##board", boards[i], now == boards[i])) {
+                        prefs_.set("games", "hardware", boards[i]);
+                        forget_filters();
+                        prefs_.save();
+                        group_order();
+                    }
+                    ImGui::PopID();
+                }
             }
-        }
-        if (!titled().empty()) {
-            const bool only = installed_only();
-            if (pill("##mine", Tr("Only installed games"), only)) {
-                prefs_.set("games", "installed_only", only ? "0" : "1");
-                forget_filters();
-                prefs_.save();
+            if (!titled().empty()) {
+                const bool only = installed_only();
+                if (pill("##mine", Tr("Only installed games"), only)) {
+                    prefs_.set("games", "installed_only", only ? "0" : "1");
+                    forget_filters();
+                    prefs_.save();
+                }
             }
-        }
-        // Series: a pill for each one two or more games share, one at a time, and Other for the rest
-        std::vector<std::string> serieses;
-        std::map<std::string, int> in_series;
-        for (size_t which : order_) {
-            const Slot& one = *slots_[which];
-            if (!one.has_program() || mod_base(which) != std::string::npos) {
-                continue;
+            // Series: a pill for each one two or more games share, one at a time, and Other for the rest
+            std::vector<std::string> serieses;
+            std::map<std::string, int> in_series;
+            for (size_t which : order_) {
+                const Slot& one = *slots_[which];
+                if (!one.has_program() || mod_base(which) != std::string::npos) {
+                    continue;
+                }
+                if (!one.series.empty() && in_series[one.series]++ == 0) {
+                    serieses.push_back(one.series);
+                }
             }
-            if (!one.series.empty() && in_series[one.series]++ == 0) {
-                serieses.push_back(one.series);
-            }
-        }
-        serieses.erase(std::remove_if(serieses.begin(), serieses.end(), [&](const std::string& name) { return in_series[name] < 2; }), serieses.end());
-        listed_series_ = serieses;
-        if (library_series_ != kOtherSeries && std::find(serieses.begin(), serieses.end(), library_series_) == serieses.end()) {
-            library_series_.clear();
-        }
-        if (serieses.size() >= 2) {
-            heading("SERIES");
-            if (pill("##all-series", Tr("All"), library_series_.empty())) {
+            serieses.erase(std::remove_if(serieses.begin(), serieses.end(), [&](const std::string& name) { return in_series[name] < 2; }), serieses.end());
+            listed_series_ = serieses;
+            if (library_series_ != kOtherSeries && std::find(serieses.begin(), serieses.end(), library_series_) == serieses.end()) {
                 library_series_.clear();
             }
-            for (size_t i = 0; i < serieses.size(); i++) {
-                ImGui::PushID(static_cast<int>(i));
-                if (pill("##series", serieses[i], library_series_ == serieses[i])) {
-                    library_series_ = serieses[i];
+            if (serieses.size() >= 2) {
+                heading("SERIES");
+                if (pill("##all-series", Tr("All"), library_series_.empty())) {
+                    library_series_.clear();
                 }
-                ImGui::PopID();
+                for (size_t i = 0; i < serieses.size(); i++) {
+                    ImGui::PushID(static_cast<int>(i));
+                    if (pill("##series", serieses[i], library_series_ == serieses[i])) {
+                        library_series_ = serieses[i];
+                    }
+                    ImGui::PopID();
+                }
+                if (pill("##other-series", Tr("Other"), library_series_ == kOtherSeries)) {
+                    library_series_ = kOtherSeries;
+                }
+            } else if (library_series_ == kOtherSeries) {
+                library_series_.clear();
             }
-            if (pill("##other-series", Tr("Other"), library_series_ == kOtherSeries)) {
-                library_series_ = kOtherSeries;
-            }
-        } else if (library_series_ == kOtherSeries) {
-            library_series_.clear();
+            line_y += px(48);
         }
-        ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + line_y + px(48)));
+        ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + line_y + px(6)));
     }
     // (each game, then its mods, which have tiles of their own)
     std::vector<size_t> games;
