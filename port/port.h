@@ -173,6 +173,8 @@ struct Port {
     // F12 (issue #31): the picture as shown, readout and all (not the zoom's), saved as a PNG in the player's folder's
     // screenshots/; where it went is said at the bottom for a while
     bool Screenshot();
+    // The picture as it is, for the launcher's tile of the game (picture.png in the game's folder): on quitting
+    void KeepPicture();
     std::string shotSaid;
     int shotTicks = 0;
     // The scene export (scene.h, issue #366): Shift+F12 or the Scene export page's Save scene, the picture and each of the
@@ -449,7 +451,8 @@ struct Port {
     // and player 1's light punch held: the first frame whose picture is not the same), the least of the tries (a
     // fighter that cannot move answers nothing). Online, the match's input delay on top; run-ahead's frames off that.
     // The port's: from a key or button going down (the event's own time) to the frame that has it handed to the
-    // screen, the window's to say (LagPressed, LagShown). What the screen itself adds is not known here.
+    // screen, or with VSync on where the screen's refreshes are followed, to the refresh it goes up at; the window's to
+    // say (LagPressed, LagShown). What the screen itself adds is not known here.
     struct Lag {
         static constexpr int kFrames = 10, kTries = 3;
         int game = 0, tries = 0; // (0: not found yet)

@@ -637,8 +637,9 @@ void RegisterPortFeatures() {
     TheGame().features.push_back({"input_lag", "Display", "Input lag readout",
                                   "At the bottom of the picture: how many frames the game itself takes to show a press (found in a "
                                   "fight, by running the next frames with and without one), online the match's input delay, what "
-                                  "run-ahead takes off, the port's own time from the press to handing that frame to the screen, and "
-                                  "the sum. Your screen's own delay comes on top of it."});
+                                  "run-ahead takes off, the port's own time from the press to the screen's refresh that shows that "
+                                  "frame (with VSync on, full screen on Windows; else to handing the frame to the screen), and the "
+                                  "sum. Your screen's own delay comes on top of it."});
     // (online play's readout, each player's own: Port::Shown)
     TheGame().features.push_back({"online_ping", "Online", "Ping",
                                   "The host sees its highest estimated ping to a guest. A guest sees the estimate to the farthest player through the host.",
@@ -766,9 +767,11 @@ void RegisterPortFeatures() {
     TheGame().features.push_back({"display_vsync", "Display", "VSync",
                                   "Each picture shown when the screen refreshes, so the picture never tears. The game keeps the "
                                   "board's pace (59.64 frames a second), so now and then a frame stays up for one more of the "
-                                  "screen's refreshes (on a 60 Hz screen, about every three seconds), and the controls can be a "
-                                  "frame later; on a screen slower than 60 Hz the game slows to it. Off: each picture shown as soon "
-                                  "as it's made.",
+                                  "screen's refreshes (on a 60 Hz screen, about every three seconds). Full screen on Windows, "
+                                  "each frame's controls are read as late before the refresh that shows it as the port can (a "
+                                  "frame delay), which takes most of the wait for the screen out of their lag; in a window and "
+                                  "elsewhere they can be a frame later. On a screen slower than 60 Hz the game slows to it. Off: "
+                                  "each picture shown as soon as it's made.",
                                   0});
     TheGame().features.push_back({"window_size", "Display", "Window size",
                                   "How large the window opens, in times the board's 224 lines (it can be made any size by "
@@ -1413,6 +1416,7 @@ void Port::MenuAct(Menu::Action action) {
         menu.Close();
         return;
     case Menu::Action::Quit:
+        KeepPicture(); // (before the menu goes: the game's picture, not the menu's)
         quit = true;
         menu.Close();
         return;
@@ -2492,6 +2496,24 @@ std::string Port::PlayerFolder() const {
 
 std::string Port::StatePath(int slot) const {
     return PlayerFolder() + "state" + std::to_string(slot) + ".bin";
+}
+
+void Port::KeepPicture() {
+    // (a run of a few seconds at least, in a window: not a test's, nor a start that went straight back out)
+    if (opt.headless || frame < 600) {
+        return;
+    }
+    const int ticks = shotTicks;
+    shotTicks = 0;
+    shooting = true;
+    std::vector<uint32_t> shown;
+    Shown(shown);
+    shooting = false;
+    shotTicks = ticks;
+    const std::string path = PlayerFolder() + "picture.png";
+    if (!WritePng(path.c_str(), shown.data(), static_cast<uint32_t>(ShownWidth()), Video::kHeight)) {
+        fprintf(stderr, "picture: could not write %s\n", path.c_str());
+    }
 }
 
 bool Port::Screenshot() {
@@ -4540,8 +4562,17 @@ void Port::RunFrame() {
         memcpy(lastRecorded, pad, sizeof(pad));
     }
     // (tests: --menu FRAME:KEYS[:shot.png]: the menu opened at that frame and those buttons pressed in it:
-    // u d l r, a for a button)
+    // u d l r, a for a button, b for Back, q and e for the tab before and after, x for an option's default)
     if (!opt.menuTest.empty() && strtoull(opt.menuTest.c_str(), nullptr, 10) == frame) {
+        const auto MenuTestKey = [this](char key) {
+            switch (key) {
+            case 'b': return menu.Press(recomp::kMenuBack);
+            case 'q': return menu.Press(recomp::kMenuTabPrev);
+            case 'e': return menu.Press(recomp::kMenuTabNext);
+            case 'x': return menu.Press(recomp::kMenuDefault);
+            default: return menu.Buttons(key == 'u' ? kUp : key == 'd' ? kDown : key == 'l' ? kLeft : key == 'r' ? kRight : key == 'a' ? kPunch1 : 0);
+            }
+        };
         const size_t first = opt.menuTest.find(':'), second = opt.menuTest.find(':', first + 1);
         const std::string keys =
             opt.menuTest.substr(first + 1, second == std::string::npos ? std::string::npos : second - first - 1);
@@ -4549,7 +4580,7 @@ void Port::RunFrame() {
             // (online: the match's menu, over the game, which goes on; it is left open, as the player would leave it)
             OpenOnlineMenu();
             for (const char key : keys) {
-                MenuAct(menu.Buttons(key == 'u' ? kUp : key == 'd' ? kDown : key == 'l' ? kLeft : key == 'r' ? kRight : key == 'a' ? kPunch1 : 0));
+                MenuAct(MenuTestKey(key));
             }
             if (second != std::string::npos) {
                 std::vector<uint32_t> pixels;
@@ -4561,7 +4592,7 @@ void Port::RunFrame() {
         if (!opt.menuTest.empty()) {
             menu.Open(true);
             for (const char key : keys) {
-                MenuAct(menu.Buttons(key == 'u' ? kUp : key == 'd' ? kDown : key == 'l' ? kLeft : key == 'r' ? kRight : key == 'a' ? kPunch1 : 0));
+                MenuAct(MenuTestKey(key));
             }
             if (second != std::string::npos && menu.IsOpen()) {
                 std::vector<uint32_t> pixels;
@@ -4872,6 +4903,19 @@ std::string LauncherFeatureList() {
     std::vector<recomp::FeatureInfo> list = FeatureList();
     // (nor are the ones whose switch is on the launcher's first page: game.h, kFeatureFirstPage)
     list.erase(std::remove_if(list.begin(), list.end(), [](const recomp::FeatureInfo &f) { return f.flags & kFeatureFirstPage; }), list.end());
+    // (what the launcher shows, all else being the in-game menu's alone: what has to be set before the game starts,
+    // recomp-common settings.h's kFeatureLauncher. The board's own settings are its own card on the game's page, and
+    // Keyboard only is on the Controllers page: launcher/src/description.cpp)
+    static const char *const kInLauncher[] = {
+        "window_size", "display_picture", "display_vsync",                             // the window and how it is drawn
+        "crt_resolution", "crt_screen", "crt_monitor", "crt_switchres",                // the arcade monitor's mode
+        "online_first_to", "online_unlisted", "online_host_delay", "online_people",   // set before hosting
+    };
+    for (recomp::FeatureInfo &f : list) {
+        if (std::any_of(std::begin(kInLauncher), std::end(kInLauncher), [&f](const char *name) { return f.name == name; })) {
+            f.flags |= recomp::kFeatureLauncher;
+        }
+    }
     return recomp::FeatureListText(list);
 }
 
