@@ -2819,10 +2819,8 @@ void App::page(float width, float height) {
     case Page::Features:
         features_page(content);
         if (tabbed() && collection_) {
-            // (what a collection's Games page has below its games, in the Sidebar layout)
-#ifdef LAUNCHER_UPDATE_REPO
-            update_card(content, false, true);
-#endif
+            // (what a collection's Games page has below its games, in the Sidebar layout; the update card is at
+            // the page's top, in features_page)
             tools_card(content);
             language_card(content);
             files_card(content);
@@ -5533,6 +5531,9 @@ void App::features_page(float width) {
     }
     layout::heading(about_.features_name, intro.c_str(), width);
     if (tabbed() && collection_) {
+#ifdef LAUNCHER_UPDATE_REPO
+        update_card(width, true, true);  // (first, new version or not: below the features nobody saw it)
+#endif
         find_card(width);  // (the Tabs layout: the Library tab is the games alone)
         ui::gap(24);
     }
@@ -6304,7 +6305,11 @@ void App::controllers_page(float width) {
             names.push_back(choice.name);
         }
         row(width, "Menu button",
+#ifdef __ANDROID__
+            "The gamepad buttons that open the in-game menu. Start and Select together always do; so do the Menu button on the touch controls and the phone's Back key.",
+#else
             "The gamepad buttons that open the in-game menu. Start and Select together always do; Esc and F1 on the keyboard too.",
+#endif
             300.0f, 36.0f, [&] {
                 if (ui::dropdown("##menu-button", names, index, 300.0f)) {
                     prefs_.set("launcher", "menu_button", recomp::kMenuButtonsChoices[static_cast<size_t>(index)].key);
@@ -6759,7 +6764,7 @@ void App::library_grid(float width) {
     const ui::Palette& p = ui::palette();
     ImDrawList* list = ImGui::GetWindowDrawList();
     // Above the grid: a new version, the links, then the filters (search; every board's games or one's; only those set up;
-    // a genre; a series)
+    // a series, or Other: the games in none of those)
     {
         const ImVec2 start = ImGui::GetCursorScreenPos();
         float line_x = 0, line_y = 0;
@@ -6853,46 +6858,41 @@ void App::library_grid(float width) {
                 prefs_.save();
             }
         }
-        // Genre and series: a pill for each of the games' own, one at a time
-        std::vector<std::string> genres, serieses;
+        // Series: a pill for each one two or more games share, one at a time, and Other for the rest
+        std::vector<std::string> serieses;
         std::map<std::string, int> in_series;
         for (size_t which : order_) {
             const Slot& one = *slots_[which];
             if (!one.has_program() || mod_base(which) != std::string::npos) {
                 continue;
             }
-            if (!one.genre.empty() && std::find(genres.begin(), genres.end(), one.genre) == genres.end()) {
-                genres.push_back(one.genre);
-            }
             if (!one.series.empty() && in_series[one.series]++ == 0) {
                 serieses.push_back(one.series);
             }
         }
         serieses.erase(std::remove_if(serieses.begin(), serieses.end(), [&](const std::string& name) { return in_series[name] < 2; }), serieses.end());
-        if (std::find(genres.begin(), genres.end(), library_genre_) == genres.end()) {
-            library_genre_.clear();
-        }
-        if (std::find(serieses.begin(), serieses.end(), library_series_) == serieses.end()) {
+        listed_series_ = serieses;
+        if (library_series_ != kOtherSeries && std::find(serieses.begin(), serieses.end(), library_series_) == serieses.end()) {
             library_series_.clear();
         }
-        const auto group = [&](const char* title, const char* id, const std::vector<std::string>& names, std::string& chosen) {
-            if (names.size() < 2) {
-                return;
+        if (serieses.size() >= 2) {
+            heading("SERIES");
+            if (pill("##all-series", Tr("All"), library_series_.empty())) {
+                library_series_.clear();
             }
-            heading(title);
-            if (pill((std::string("##all-") + id).c_str(), Tr("All"), chosen.empty())) {
-                chosen.clear();
-            }
-            for (size_t i = 0; i < names.size(); i++) {
+            for (size_t i = 0; i < serieses.size(); i++) {
                 ImGui::PushID(static_cast<int>(i));
-                if (pill((std::string("##") + id).c_str(), names[i], chosen == names[i])) {
-                    chosen = names[i];
+                if (pill("##series", serieses[i], library_series_ == serieses[i])) {
+                    library_series_ = serieses[i];
                 }
                 ImGui::PopID();
             }
-        };
-        group("GENRE", "genre", genres, library_genre_);
-        group("SERIES", "series", serieses, library_series_);
+            if (pill("##other-series", Tr("Other"), library_series_ == kOtherSeries)) {
+                library_series_ = kOtherSeries;
+            }
+        } else if (library_series_ == kOtherSeries) {
+            library_series_.clear();
+        }
         ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + line_y + px(48)));
     }
     // (each game, then its mods, which have tiles of their own)
@@ -6911,7 +6911,7 @@ void App::library_grid(float width) {
         find_card(width);
         return;
     }
-    // (the genre, the series and what is typed: the games that are all of them)
+    // (the series, or Other, and what is typed: the games that are both)
     {
         std::string search = library_search_;
         std::transform(search.begin(), search.end(), search.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -6924,8 +6924,9 @@ void App::library_grid(float width) {
                                        const Slot& one = *slots_[which];
                                        const size_t base = mod_base(which);
                                        const std::string base_name = base == std::string::npos ? std::string() : slots_[base]->name;
-                                       return (!library_genre_.empty() && one.genre != library_genre_) ||
-                                              (!library_series_.empty() && one.series != library_series_) ||
+                                       const bool listed = std::find(listed_series_.begin(), listed_series_.end(), one.series) != listed_series_.end();
+                                       return (library_series_ == kOtherSeries ? listed
+                                                                               : !library_series_.empty() && one.series != library_series_) ||
                                               (!search.empty() && lower(one.name).find(search) == std::string::npos &&
                                                lower(one.series).find(search) == std::string::npos &&
                                                 lower(base_name).find(search) == std::string::npos &&
