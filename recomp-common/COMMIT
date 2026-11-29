@@ -1,5 +1,5 @@
 # A copy of recomp-common's src/ and launcher/, made by tools/sync-common.sh. Do not change it here.
-commit 750d19090387fc9dd7a15f683bd4526e42fe9582
+commit 4dd82fb54b784e5e87c419ff2ca0ac2e95b6408a
 5af89d5600e6023d29ef98c4ac825402ef46b9f3011d2fd08cb6fae6cca4fd11  arcade_screen.cpp
 09a1cc9fa343640c06e0141d2d0d3ba344099f164f12c5c784544c707083a0ea  arcade_screen.h
 b11d32594562d137caccbc15b6b9ee37262e5951969a25ccbf47060129004e20  arcade_sdl.h
@@ -45,7 +45,7 @@ bf18eb2fa80866bce46a8937d9fa17e3249bb04e45b6e10e6a8f69798a2d38b5  launcher/src/u
 d31f74047654782331c52d8197ffd8ab7ed7bfba76e49cbf67c87def49f3c454  launcher/src/update.h
 ceee38fa084b503ad86410d4a76c9abe93cd102d69b1719f9a77407512456a00  launcher/src/video_keys.h
 504315f9403cab05c8dc2babc7cf8832b744ed2bf949c84f9924bbedf0cdcec7  launcher/src/winhttp_curl.h
-31eb213e31d315f20f416959da3085ad5f1d910115e823cdb9922f496e6ac0d7  menu.cpp
+f77d6293b858574a2425f0005d01b8e19bee5b6598c03c5c14027f116089e439  menu.cpp
 a8c7d7a6f8caff54368e62007c5f9098455e953831e528a95eb3361b7f412fff  menu.h
 ff3275cbb99d14f889551ce3fe13720fcf6821dfeb1f21d223707acfeb579f57  menu_buttons.h
 e4792ef9ad4ba25b2f68c28ad789619aba6c9ef6756244eef540ca0d25106494  menu_c.cpp
