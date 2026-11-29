@@ -1,4 +1,5 @@
-// The icon as a 256 x 256 PNG (made by recomp-common tools/make_icons.sh from the icon SVG: do not edit)
+// SPDX-License-Identifier: GPL-3.0-only
+// The icon as a PNG (made by recomp-common tools/make_icons.sh from the icon SVG: do not edit)
 #pragma once
 #include <cstddef>
 

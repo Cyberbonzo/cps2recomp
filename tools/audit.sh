@@ -26,8 +26,9 @@ check "entries files hold addresses only (6 hex digits a line; .z80: 4)" "$(grep
     grep -E '^games/[a-z0-9_]+/entries\.txt\.z80$' "$LIST" | while read -r f; do grep -vnE '^(#.*|[0-9A-F]{4})$' "$f" | sed "s|^|$f:|"; done)"
 check "movies only in a game's movies folder, and as text" "$(grep -E '(^|/)movies/' "$LIST" | grep -vE '^games/[a-z0-9_]+/movies/[a-z0-9_]+\.txt$' || true)"
 check "every game has its game.cfg" "$(grep -E '^games/[^/]+/' "$LIST" | cut -d/ -f2 | sort -u | while read -r g; do [ -f "games/$g/game.cfg" ] || echo "games/$g"; done)"
-# (docs/evidence/: the comparisons with the boards' models, docs/ARCADE_ACCURACY.md, video included)
-check "no pictures but the README's and the evidence's, no sound, no video but the evidence's" "$(grep -iE '\.(png|jpe?g|gif|bmp|ppm|webp|mp4|mov|webm|wav|ogg|mp3|flac)$' "$LIST" | grep -vE '^docs/screenshots/([a-z0-9_]+/)?[a-z0-9-]+\.(png|jpg|gif)$' | grep -vE '^docs/evidence/[a-z0-9-]+\.(png|gif|mp4)$' | grep -vx 'recomp-common/launcher/flags\.png' || true)"
+# (docs/evidence/: the comparisons with the boards' models, docs/ARCADE_ACCURACY.md, video included; the app's own icon,
+# drawn from scratch by assets/icon/icon.py, and its Android forms)
+check "no pictures but the README's, the evidence's and the icon's, no sound, no video but the evidence's" "$(grep -iE '\.(png|jpe?g|gif|bmp|ppm|webp|mp4|mov|webm|wav|ogg|mp3|flac)$' "$LIST" | grep -vE '^docs/screenshots/([a-z0-9_]+/)?[a-z0-9-]+\.(png|jpg|gif)$' | grep -vE '^docs/evidence/[a-z0-9-]+\.(png|gif|mp4)$' | grep -vx 'recomp-common/launcher/flags\.png' | grep -vE '^assets/icon/png/icon-[0-9]+\.png$' | grep -vE '^android/app/src/main/res/mipmap-[a-z]+/ic_launcher(_round|_foreground)?\.png$' || true)"
 # (the published checksums of the libraries the builds download, the commits they are pinned to, and the hashes of
 # the copied files, are not keys)
 check "no key-like hex strings (32 digits or more)" "$(grep_files '(^|[^0-9a-fA-F.])[0-9a-fA-F]{32,}([^0-9a-fA-F]|$)' | grep -vE 'URL_HASH SHA256=[0-9a-f]{64}|SHA256=[0-9a-f]{64}|_COMMIT=[0-9a-f]{40}$|= [0-9a-f]{64} \]|^recomp-common/COMMIT:|^\.github/workflows/' || true)"
