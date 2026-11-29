@@ -154,6 +154,12 @@ void LoadFeatures(const std::string &settingsPath, const std::string &list) {
     recomp::Ini settings(settingsPath);
     settings.load();
     if (TheGame().migrateSettings) TheGame().migrateSettings(settings);
+    // (Overlay opacity was the Online HUD opacity: its choice carried over once, then the old key is gone)
+    if (!settingsPath.empty() && settings.get("features", "overlay_opacity").empty() && !settings.get("features", "online_hud_opacity").empty()) {
+        settings.set("features", "overlay_opacity", settings.get("features", "online_hud_opacity"));
+        settings.set("features", "online_hud_opacity", "");
+        settings.save();
+    }
     const std::vector<int> values = recomp::FeatureValues(settings, FeatureList());
     for (size_t i = 0; i < values.size(); i++) {
         g_on[TheGame().features[i].name] = values[i];

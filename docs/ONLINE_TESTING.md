@@ -160,7 +160,7 @@ Cross Fever-on ownership fault.
 
 The public [HUD and meter report in issue #363](https://github.com/tmcleroy/cps2recomp/issues/363#issuecomment-6989388993)
 has the original screenshot. To play four-owner Duo, select **Cross Fever → On**. Fresh settings earn meter through fighting. The host can switch **Cross Fever gauges** to **Fill by themselves**. Each player can hide names, streaks and ping locally or
-turn down **Online HUD opacity**. These comparisons have static versions for readers who prefer stills.
+turn down **Overlay opacity**. These comparisons have static versions for readers who prefer stills.
 
 | Comparison | Animated | Still |
 | --- | --- | --- |

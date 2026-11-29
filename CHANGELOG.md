@@ -15,8 +15,12 @@
 - **Bests** (Survival, Ring out) can't be set in the menu: only beating them changes them.
 - **The online match's menu is the tabbed menu too**: the same top row (Back, Mute, Leave the match, Resume) and a tab for
   the match and each of its pages (a mode's own, Network stats), in the CRT look over the game.
-- **Hide names, Hide win streak, Chat text and Online HUD opacity** are set on the launcher's Online page only: no longer
-  in the in-game menus.
+- **Hide names, Hide win streak and Chat text** are set on the launcher's Online page only: no longer in the in-game
+  menus.
+- **Overlay opacity** (was Online HUD opacity) is on the Display tab and the launcher's Display settings, and fades
+  everything the port draws over the picture, not just the online names and readings: the training readouts and boxes,
+  the modes' counters and labels, and the notices. The game's own graphics and the menu stay as they are. Your old
+  choice carries over.
 - **The icon** is the two boards alone, no 2 on them (the collection has CPS-1 games as well).
 - **Online Ball battle, from playtesting.** The other player has the Ball battle's page (and the tag team battle's) in
   the Online menu before the host starts it, so they can choose their own fighter first; before, it came only once the
