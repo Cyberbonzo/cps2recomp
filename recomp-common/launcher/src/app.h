@@ -17,6 +17,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -25,6 +26,7 @@
 #include "launcher.h"
 #include "online.h"
 #include "own_shaders.h"
+#include "pad_setup.h"
 #include "settings.h"
 #ifdef LAUNCHER_UPDATE_REPO
 #include "update.h"
@@ -142,6 +144,18 @@ private:
     };
 
     // A game's feature on the pages: the port's feature_shown, given the game's file if it was found good
+    // The Tabs layout (Description::layout): the pages as tabs along the top, a collection's games as a grid
+    bool tabbed() const { return about_.layout == launcher::Description::Layout::Tabs; }
+    void top_bar(float width);
+    void find_card(float width);
+    int tab_count() const;
+    void library_grid(float width);
+    void library_pane(size_t which, float width, float height);
+    void open_details(size_t which);
+    SDL_Texture* tile_picture(size_t which, int& w, int& h);
+    bool in_launcher(const recomp::FeatureInfo& info) const;
+    void board_card(size_t which, float width);
+    void controller_features_card(float width);
     bool feature_shown(const Slot& one, size_t feature);
     // ... and which of its choices the port's choice_shown leaves out (empty: none)
     std::vector<bool> hidden_choices(const Slot& one, size_t feature);
@@ -390,6 +404,17 @@ private:
     const launcher::Collection* collection_ = nullptr;  // a collection's launcher's (a port's: none)
     SDL_Window* window_;
     int page_ = 0;
+    // (the Tabs layout: the game chosen in the grid, and each game's picture: its last screen, picture.png, or its
+    // newest screenshot; looked for again now and then)
+    size_t picked_game_ = static_cast<size_t>(-1);
+    struct Picture {
+        std::filesystem::path path;
+        std::filesystem::file_time_type time{};
+        SDL_Texture* texture = nullptr;
+        int w = 0, h = 0;
+        Uint64 looked = 0;
+    };
+    std::map<std::string, Picture> pictures_;
     std::filesystem::path folder_;          // the player's (a collection's: its own, with its launcher.ini)
     recomp::Ini prefs_;     // launcher.ini: where each game's file is, the Display switches
     std::filesystem::path program_folder_;  // the launcher's
@@ -479,6 +504,19 @@ private:
     Uint64 test_back_since_ = 0;      // when the tested gamepad's B went down (held a second: the test stops)
     bool test_shown_ = false;         // the Controllers page drew the test in the last frame
     void pad_test_frame();
+    // "Set up buttons": a controller's directions and buttons pressed one by one (pad_setup.h), kept for every game
+    recomp::PadCapture pad_setup_;
+    bool pad_setup_on_ = false;
+    bool pad_setup_shown_ = false;    // the Controllers page drew the setup in the last frame
+    Uint64 pad_setup_since_ = 0;      // when the step began (ten seconds with nothing pressed skips it)
+    std::string pad_setup_note_;      // what the last setup did, shown by its row
+    SDL_JoystickID pad_setup_note_pad_ = 0;
+    std::map<std::string, std::string> pad_defaults_;  // a controller's mapping as it was before a setup (by GUID), to go back to
+    void begin_pad_setup(SDL_JoystickID id);
+    void end_pad_setup(bool save);
+    void reset_pad_setup(SDL_JoystickID id);
+    bool pad_setup_event(const SDL_Event& event);
+    bool has_saved_pad_mapping(SDL_JoystickID id) const;
     recomp::PadChoices pad_choices_;  // which gamepad is which player's ([controllers]: every game's settings.ini)
     void choose_pad_player(const std::string& identity, int player);
     recomp::Bindings bindings_{};  // (a collection's are every game's)
