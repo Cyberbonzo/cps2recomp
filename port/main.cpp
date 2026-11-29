@@ -2237,7 +2237,7 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
     // (online: the menu (Port::OpenOnlineMenu), in the middle, over the game, which goes on; the port's own, not the
     // readout, which the game's sources set every frame. Esc's question when there is no match to choose for (watching,
     // --net-arcade's wait: whether to stop hosting, the game stopped meanwhile)
-    if (net && menu.OnlineOpen() && notices) {
+    if (net && menu.OnlineOpen() && notices && menu.Compact()) { // (the window look: over it, frontend_sdl.cpp)
         menu.Draw(px, W, H);
         if (panels) {
             panels->push_back({0, 0, W, H});
