@@ -13,6 +13,7 @@
 
 #include "../recomp-common/menu.h"
 #include "../recomp-common/menu_sdl.h"
+#include "../recomp-common/hotkey.h"
 
 #include <cstdint>
 #include <functional>
@@ -27,6 +28,14 @@ public:
     Menu();
     // withStates: show the save state rows
     void Open(bool withStates);
+    // Hotkeys (recomp-common/hotkey.h; settings.ini's [menu] hotkeys): H or Y on an option's row asks for a key or
+    // button. HotkeyListen: an event while it asks, which answers it (true: the event was that), `taken` saying why
+    // one plays the game. HotkeyPress: in the game, a hotkey's event steps its option; what it is now ("" none).
+    bool HotkeyListen(const SDL_Event &event, const std::function<std::string(recomp::Hotkey)> &taken);
+    std::string HotkeyPress(const SDL_Event &event);
+    bool Hotkeys() const {
+        return m_hotkeys.Any();
+    }
     // During an online match (Port::OpenOnlineMenu): the match's own menu, drawn small over the game, which goes on for
     // both players. It opens on its Online match page (the host's Back to Versus and seats, as commands; a page for each
     // mode, with its Start and its options, as on the Alternative modes pages; Network stats; this player's own
@@ -114,6 +123,8 @@ public:
 
 private:
     static void Speeds(recomp::MenuConfig &config);
+    void Configure(bool withStates); // (the menu as Open shows it, without opening it)
+    void LoadHotkeys();
     Action Act(const recomp::Menu::Chosen &chosen);
     // (the menu open, or last open: the online match's while it is)
     recomp::Menu &Shown() {
@@ -127,6 +138,11 @@ private:
     recomp::Menu m_onlineMenu; // (made afresh at each OpenOnline: on its page, its first row)
     bool m_online = false;
     size_t m_command = 0;
+    recomp::Hotkeys m_hotkeys;
+    std::vector<std::string> m_ids; // (each menu feature's id, for the hotkeys)
+    bool m_configured = false;      // (Configure has given m_menu the game's features)
+    bool m_hotkeysLoaded = false;
+    bool m_withStates = true;
 };
 
 } // namespace port

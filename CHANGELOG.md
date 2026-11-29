@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Hotkeys for the in-game menu's options**: H (or a gamepad's Y) on an option's row asks for a key or button; while
+  playing it then steps that option (run-ahead through its frames, the shader through its list, a switch on and off;
+  Shift with a key goes back), and what it is now shows at the bottom. Keys and buttons that play the game, and the
+  menu's own, can't be one; off during online play, where the match decides. Kept per game in settings.ini.
+- The menu on a stood-up (vertical) picture fits: its top row no longer runs into itself.
 - **Online modes start at once, with no Ready.** The host's Start begins Ball battle, the tag team battle or a training
   session for both players straight away. To change their fighter, the other player opens their menu: the game pauses
   for both, the host's screen says "Bob is changing their settings", and when the menu closes with a fighter changed
