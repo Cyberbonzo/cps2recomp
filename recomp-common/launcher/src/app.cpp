@@ -747,6 +747,20 @@ App::App(SDL_Window* window)
         }
     }
     load_order();
+    // (each game's list of features from its program, all at once: one program after another took a second)
+    {
+        std::vector<std::thread> listing;
+        feature_lists_.assign(slots_.size(), std::string());
+        for (size_t which = 0; which < slots_.size(); which++) {
+            if (slots_[which]->has_program()) {
+                listing.emplace_back([this, which] { feature_lists_[which] = GameProcess::output_of(slots_[which]->program(), {"--list-features"}); });
+            }
+        }
+        for (std::thread& one : listing) {
+            one.join();
+        }
+    }
+    start_checks_ = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 2u, 8u));
     for (size_t which = 0; which < slots_.size(); which++) {
         Slot& one = *slots_[which];
         one.settings.load();
@@ -778,7 +792,7 @@ App::App(SDL_Window* window)
         load_features(one);
         std::string remembered = one.about->game_page ? prefs_.get(one.file_section, one.about->file_key) : std::string();
         if (!remembered.empty()) {
-            use_game_file(which, remembered);
+            use_game_file(which, remembered, true);  // (behind the window: the launcher shows at once)
         }
         // (a file the port knows of near the program, or in the folder the download was unpacked to, is looked for
         // once the check of a remembered one is done: frame(), which knows whether it turned out usable)
@@ -1629,7 +1643,7 @@ void App::set_folder_choice(size_t which, int choice, const std::string& path) {
     prefs_.save();
 }
 
-void App::use_game_file(size_t which, const std::string& path) {
+void App::use_game_file(size_t which, const std::string& path, bool starting) {
     Slot& one = *slots_[which];
     if (one.checking) {
         return;
@@ -1641,13 +1655,26 @@ void App::use_game_file(size_t which, const std::string& path) {
     // Remember where it is; the file itself is only ever read.
     prefs_.set(one.file_section, one.about->file_key, path);
     prefs_.save();
-    if (!one.about->check_on_thread) {
+    if (!one.about->check_on_thread && !starting) {
         one.file = one.about->check(path);
         return;
     }
     one.checking = true;
-    one.checker = std::thread([this, &one, path] {
+    one.checker = std::thread([this, &one, path, starting] {
+        // (the launcher's start: every game's set checked behind the window, a few at once, "Loading games…" meanwhile)
+        if (starting) {
+            std::unique_lock<std::mutex> lock(start_gate_);
+            start_free_.wait(lock, [this] { return start_checks_ > 0; });
+            start_checks_--;
+        }
         FileCheck result = one.about->check(path);
+        if (starting) {
+            {
+                std::lock_guard<std::mutex> lock(start_gate_);
+                start_checks_++;
+            }
+            start_free_.notify_one();
+        }
         {
             std::lock_guard<std::mutex> lock(mutex_);
             one.file = result;
@@ -1913,7 +1940,15 @@ void App::load_features(Slot& one) {
         one.features_error = "The game program wasn't found next to the launcher.";
         return;
     }
-    const std::string list = GameProcess::output_of(one.program(), {"--list-features"});
+    // (at the start, the list made for every game at once: App::App)
+    const size_t which = static_cast<size_t>(std::find_if(slots_.begin(), slots_.end(), [&](const auto& s) { return s.get() == &one; }) - slots_.begin());
+    std::string list;
+    if (which < feature_lists_.size() && !feature_lists_[which].empty()) {
+        list = std::move(feature_lists_[which]);
+        feature_lists_[which].clear();
+    } else {
+        list = GameProcess::output_of(one.program(), {"--list-features"});
+    }
     one.features = recomp::ParseFeatureList(list);
     one.program_note = recomp::ParseFeatureListNote(list); // (a build with no translated code, say: settings.h)
     // (a file from before a feature was kept by name: made over once, settings.h)
@@ -6784,10 +6819,21 @@ std::vector<size_t> App::mods_in_library(size_t which) const {
 }
 
 // The Library's order (launcher.ini [games] library_sort): "" the collection's (each series together, as order_ has
-// it), "name", "released" (oldest first; unknown last), "newest" (newest first) or "played" (the game played last
-// first, by its log's time; never played last). A game's mods stay right after it.
-void App::library_sort(std::vector<size_t>& games) {
+// it), "name" or "played" (by its log's time; never played last); library_sort_down=1 the other way. A game's mods stay
+// right after it.
+std::string App::library_sort_by() const {
     const std::string by = prefs_.get("games", "library_sort");
+    return by == "name" || by == "played" ? by : std::string();
+}
+
+bool App::library_sort_down() const {
+    const std::string down = prefs_.get("games", "library_sort_down");
+    return down.empty() ? library_sort_by() == "played" : down == "1";
+}
+
+void App::library_sort(std::vector<size_t>& games) {
+    const std::string by = library_sort_by();
+    const bool down = library_sort_down();
     if (by.empty()) {
         return;
     }
@@ -6821,20 +6867,19 @@ void App::library_sort(std::vector<size_t>& games) {
         }
         return most;
     };
+    // (`down`: the other way; a game never played last either way)
     std::stable_sort(units.begin(), units.end(), [&](const std::vector<size_t>& a, const std::vector<size_t>& b) {
         const Slot &x = *slots_[a.front()], &y = *slots_[b.front()];
-        if (by == "released" || by == "newest") {
-            if (x.released.empty() != y.released.empty()) {
-                return y.released.empty();
-            }
-            if (x.released != y.released) {
-                return by == "newest" ? x.released > y.released : x.released < y.released;
-            }
-        } else if (by == "played") {
+        if (by == "played") {
             const long long p = last(a), q = last(b);
-            if (p != q) {
-                return p > q;
+            if ((p == 0) != (q == 0)) {
+                return q == 0;
             }
+            if (p != q) {
+                return down ? p > q : p < q;
+            }
+        } else if (lower(x.name) != lower(y.name)) {
+            return down ? lower(x.name) > lower(y.name) : lower(x.name) < lower(y.name);
         }
         return lower(x.name) < lower(y.name);
     });
@@ -6854,8 +6899,10 @@ void App::library_grid(float width) {
     {
         const ImVec2 start = ImGui::GetCursorScreenPos();
         float line_x = 0, line_y = 0;
-        const auto pill = [&](const char* id, const std::string& label, bool on) {
-            const ImVec2 size = ui::text_size(label.c_str(), Font::Semibold, ui::size::kDetail) + ImVec2(px(26), px(14));
+        // (`caret`: -1 none; 0 up, 1 down: a sort's direction, after its name)
+        const auto pill = [&](const char* id, const std::string& label, bool on, int caret = -1) {
+            const float caret_room = caret >= 0 ? px(16) : 0;
+            const ImVec2 size = ui::text_size(label.c_str(), Font::Semibold, ui::size::kDetail) + ImVec2(px(26) + caret_room, px(14));
             if (line_x > 0 && line_x + size.x > width) {
                 line_x = 0;
                 line_y += px(42);
@@ -6873,6 +6920,9 @@ void App::library_grid(float width) {
             }
             ImGui::SetCursorScreenPos(at + ImVec2(px(13), px(7)));
             ui::text(label.c_str(), Font::Semibold, ui::size::kDetail, on ? p.primary_text : p.text);
+            if (caret >= 0) {
+                ui::chevron(at + ImVec2(size.x - px(13) - px(4), size.y / 2), px(8), on ? p.primary_text : p.text, caret == 1);
+            }
             line_x += size.x + px(8);
             return pressed;
         };
@@ -7002,15 +7052,20 @@ void App::library_grid(float width) {
             } else if (library_series_ == kOtherSeries) {
                 library_series_.clear();
             }
-            // Sort: the collection's order (each series together), by name, by when they came out, by when last played
-            static const char* const kSorts[][2] = {{"", "Series"}, {"name", "Name"}, {"released", "Release date"}, {"newest", "Newest first"},
-                                                    {"played", "Last played"}};
-            const std::string sort = prefs_.get("games", "library_sort");
+            // Sort: the collection's order (each series together), by name, by when last played;
+            // the chosen one pressed again goes the other way (its caret: up ascending, down descending)
+            static const char* const kSorts[][2] = {{"", "Series"}, {"name", "Name"}, {"played", "Last played"}};
+            const std::string sort = library_sort_by();
+            const bool down = library_sort_down();
             heading("SORT");
             for (const auto& one : kSorts) {
                 ImGui::PushID(one[0]);
-                if (pill("##sort", Tr(one[1]), sort == one[0])) {
+                const bool chosen = sort == one[0];
+                if (pill("##sort", Tr(one[1]), chosen, *one[0] ? (chosen ? (down ? 1 : 0) : -1) : -1)) {
+                    // (another sort: its own first way, Last played the latest first; the same: the other way)
+                    const bool now_down = chosen ? !down : std::string(one[0]) == "played";
                     prefs_.set("games", "library_sort", one[0]);
+                    prefs_.set("games", "library_sort_down", now_down ? "1" : "0");
                     prefs_.save();
                 }
                 ImGui::PopID();
@@ -7018,6 +7073,18 @@ void App::library_grid(float width) {
             line_y += px(48);
         }
         ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + line_y + px(6)));
+    }
+    // (the launcher's start: its games' sets still being checked, behind the window)
+    if (loading_games_) {
+        if (std::any_of(slots_.begin(), slots_.end(), [](const auto& one) { return one->checking.load(); })) {
+            ui::gap(40);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ui::spinner(at + ImVec2(px(10), px(10)), px(8), p.accent);
+            ImGui::SetCursorScreenPos(at + ImVec2(px(30), 0));
+            ui::text(Tr("Loading games…"), Font::Semibold, ui::size::kBody, p.secondary);
+            return;
+        }
+        loading_games_ = false;
     }
     // (each game, then its mods, which have tiles of their own)
     std::vector<size_t> games;
