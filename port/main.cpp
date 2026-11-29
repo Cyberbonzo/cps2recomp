@@ -803,56 +803,23 @@ void RegisterPortFeatures() {
                                   "How large the window opens, in times the board's 224 lines (it can be made any size by "
                                   "dragging its edges; full screen is on the launcher's first page and F11).",
                                   0, {"3x", "2x", "4x", "5x", "6x"}});
-    // (crt_*: an arcade monitor. Resolution and Screen: frontend_sdl.cpp, set on the launcher (kFeatureLauncherOnly), so
-    // a mode the monitor may not take is never chosen in the menu while playing; Compact menu: recomp-common's
-    // Menu::SetCompact)
-    TheGame().features.push_back({"crt_resolution", "Arcade monitor", "Full screen resolution",
-                                  "For an arcade monitor (CRT Emudriver or a custom resolution). 384 x 224: full screen switches to "
-                                  "the board's own resolution, pixel for pixel. Super resolution: to one of its 224 lines and "
-                                  "1920 or more columns (2560 x 224, say), the picture stretched across; with none, one of 240 "
-                                  "lines (2560 x 240), the 224 in its middle. Only such a mode near "
-                                  "59.64 Hz is used; if there is none, full screen stays as it was. Set on the launcher.",
-                                  kFeatureLauncherOnly, {"Off", "384 x 224", "Super resolution"}});
-    TheGame().features.push_back({"crt_screen", "Arcade monitor", "Screen",
-                                  "Which screen the game opens on and goes full screen on, where there are several: the main "
-                                  "one or another, in the order the system lists them. One that isn't connected: the main. "
-                                  "Set on the launcher; the in-game menu can only put it back to the main one.",
-                                  kFeatureLauncherOnly, {"Main", "Second", "Third", "Fourth"}});
-    // (crt_switchres, crt_monitor: frontend_sdl.cpp's Arcade(), recomp-common's arcade_screen.h; only in a build with
-    // Switchres, Windows. Set on the launcher, as the resolution is: the monitor's ranges decide what modes it makes)
-    if (recomp::sdl::SwitchresBuilt()) {
-        TheGame().features.push_back({"crt_switchres", "Arcade monitor", "Make the mode at the board's rate",
-                                      "With 384 x 224 or Super resolution: full screen makes that mode at exactly the board's "
-                                      "59.637 Hz with Switchres (CRT Emudriver, as GroovyMAME does) and switches the screen to it, "
-                                      "so a game on the board's pace never shows a frame twice, and synced to the screen it plays "
-                                      "at the board's own speed. Back to the desktop's mode when the game ends. If it can't, a mode "
-                                      "the system lists, as without it. Set on the launcher.",
-                                      kFeatureLauncherOnly});
-        TheGame().features.push_back({"crt_monitor", "Arcade monitor", "Monitor",
-                                      "The monitor whose ranges Switchres keeps to in making a mode (its presets): Arcade 15 kHz "
-                                      "for a standard-resolution arcade monitor; Generic 15 kHz for a TV or a consumer CRT; NTSC "
-                                      "and PAL TVs; the 15/25 kHz and 15/25/31 kHz tri-sync arcade monitors; 31 kHz VGA arcade "
-                                      "monitors. Choose the one the monitor is: a mode outside its ranges can harm it. Set on the "
-                                      "launcher.",
-                                      kFeatureLauncherOnly,
-                                      {"Arcade 15 kHz", "Generic 15 kHz", "NTSC TV", "PAL TV", "Arcade 15/25 kHz", "Arcade 15/25/31 kHz",
-                                       "Arcade 31 kHz"}});
-    }
-    // (crt_board_pace: frontend_sdl.cpp. Off, the default: in an arcade mode the frames are paced by the screen's refresh,
-    // as a mode the system lists is seldom exactly the board's rate; on: by the board's clock, as in a window)
-    TheGame().features.push_back({"crt_board_pace", "Arcade monitor", "Keep the board's pace",
-                                  "In full screen at an arcade resolution the game is synced to the screen: one frame for each "
-                                  "of its refreshes, each shown as it refreshes, so a mode that isn't exactly the board's 59.64 Hz "
-                                  "(most run at 59.98 or 60) never shows a frame twice or tears; the game then runs at the "
-                                  "screen's rate (0.6% faster at 60 Hz, too little to notice). On: the board's own clock, each "
-                                  "picture shown as soon as it's made, as GroovyMAME does with a mode made at the exact rate. "
-                                  "Online, always the board's pace.",
-                                  0});
-    TheGame().features.push_back({"crt_compact_menu", "Arcade monitor", "Compact menu",
-                                  "The in-game menu in small letters with its rows close together, as suits a screen of few "
-                                  "lines (a small window, an arcade monitor): a page's rows all shown at once, none running "
-                                  "into the next. Off: compact only in full screen at an arcade resolution.",
-                                  0});
+    // (crt_output, crt_display: an arcade monitor or a TV of 15 kHz (frontend_sdl.cpp, recomp-common's arcade_screen.h),
+    // set on the launcher (kFeatureLauncherOnly), so a mode the monitor may not take is never chosen in the menu while
+    // playing. Everything else follows from them: full screen on that screen, a super resolution at the board's exact
+    // rate made by Switchres on Windows (no modes to install; else one the system lists, else the desktop's own), the
+    // frames synced to the screen, the menu compact)
+    // (crt_picture: frontend_sdl.cpp, recomp-common's crt_picture.h; only where Switchres made the mode)
+    TheGame().commands.push_back({"crt_picture", "Arcade monitor", "CRT picture",
+                                  "The picture's size and place on the CRT, set on the CRT itself: a test grid in place of the "
+                                  "game, the d-pad or the arrows moving it, the shoulders or Q and E making it narrower or wider "
+                                  "(the mode's own timings, never scaled). Kept for every game on this computer. Only with the "
+                                  "CRT output on, on Windows.",
+                                  nullptr});
+    static const std::string crtOutput = recomp::sdl::CrtOutputDescription({Video::kWidth, Video::kHeight, Machine::kFramesPerSecond});
+    TheGame().features.push_back({"crt_output", "Arcade monitor", "CRT output", crtOutput.c_str(),
+                                  kFeatureLauncherOnly, {std::begin(recomp::sdl::kCrtOutputNames), std::end(recomp::sdl::kCrtOutputNames)}});
+    TheGame().features.push_back({"crt_display", "Arcade monitor", "CRT screen", recomp::sdl::kCrtScreenDescription, kFeatureLauncherOnly,
+                                  {std::begin(recomp::sdl::kCrtScreenNames), std::end(recomp::sdl::kCrtScreenNames)}});
     // (sound_filter: port/sound_filter.h, in the frontend; only what is heard, so it is each player's own online)
     TheGame().features.push_back({"sound_filter", "Sound", "Sound filter",
                                   "Softens the board's sound: the sound chip's samples are played without smoothing, which "
@@ -881,23 +848,26 @@ bool Turned() {
     // (not on an arcade monitor: the picture as the board sends it, the monitor turned as a cabinet's is)
     return TheGame().vertical && FeatureValue("display_turn") == 0 && ArcadeResolution() == ArcadeMode::Off;
 }
+int CrtOutput() {
+    return std::clamp(FeatureValue("crt_output"), 0, 2);
+}
 ArcadeMode ArcadeResolution() {
-    return static_cast<ArcadeMode>(std::clamp(FeatureValue("crt_resolution"), 0, 2));
+    return CrtOutput() ? ArcadeMode::Super : ArcadeMode::Off; // (recomp::sdl::CrtMode, in the port's own enum)
 }
 int DisplayScreen() {
-    return std::clamp(FeatureValue("crt_screen"), 0, 3);
+    return recomp::sdl::CrtScreen(FeatureValue("crt_display"), CrtOutput());
 }
 bool SwitchresChosen() {
-    return recomp::sdl::SwitchresBuilt() && FeatureValue("crt_switchres") != 0;
+    return recomp::sdl::SwitchresBuilt() && CrtOutput() != 0;
 }
 int ArcadeMonitor() {
-    return std::clamp(FeatureValue("crt_monitor"), 0, recomp::sdl::kMonitorPresetCount - 1);
+    return recomp::sdl::CrtMonitorPreset(CrtOutput());
 }
 bool ArcadeSyncChosen() {
-    return FeatureValue("crt_board_pace") == 0;
+    return true; // (synced to the screen in an arcade mode: at the board's rate where Switchres made it)
 }
 bool CompactMenuChosen() {
-    return FeatureValue("crt_compact_menu") != 0;
+    return false; // (compact on the CRT itself, by itself)
 }
 void TurnPicture(const uint32_t *pixels, int across, std::vector<uint32_t> &out) {
     // (a quarter to the left: the picture's right edge becomes its top)
@@ -1478,6 +1448,14 @@ void Port::RunCommand(size_t index) {
     const auto &commands = TheGame().commands;
     if (index < commands.size() && !strcmp(commands[index].name, "online_host")) {
         HostFromMenu();
+        return;
+    }
+    if (index < commands.size() && !strcmp(commands[index].name, "crt_picture")) {
+        if (recomp::sdl::SwitchresActive()) {
+            crtPictureAsked = true;
+        } else {
+            menu.Note(recomp::i18n::Tr("Only with the CRT output on, in full screen on the CRT, on Windows."));
+        }
         return;
     }
     if (index < commands.size() && !strcmp(commands[index].name, "scene_save")) {
@@ -5018,7 +4996,7 @@ std::string LauncherFeatureList() {
     // Keyboard only is on the Controllers page: launcher/src/description.cpp)
     static const char *const kInLauncher[] = {
         "window_size", "display_picture", "display_vsync",                             // the window and how it is drawn
-        "crt_resolution", "crt_screen", "crt_monitor", "crt_switchres",                // the arcade monitor's mode
+        "crt_output", "crt_display",                                                 // the arcade monitor's mode
         "online_first_to", "online_unlisted", "online_host_delay", "online_people",   // set before hosting
     };
     for (recomp::FeatureInfo &f : list) {

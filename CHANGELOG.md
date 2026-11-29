@@ -58,8 +58,17 @@
   has it, Left/Right set a switch, and the mouse reaches everything. An option changed from that preset is marked, and
   each tab says how many it has. Beside the options: what the one chosen does, and its choices. Reset game and Quit
   game ask for a second press.
-- **A CRT look for the menu**: on an arcade monitor (or with Compact menu on), the menu is drawn at the board's own
+- **A CRT look for the menu**: on an arcade monitor, the menu is drawn at the board's own
   resolution in capitals, with a solid bar for the row chosen and one tab at a time, sharp on a 15 kHz screen.
+- **CRTs with one setting, nothing to install**: the Arcade monitor page's six options are now two, **CRT output**
+  (Off, TV, Arcade monitor) and **CRT screen** (Auto finds the CRT by its low-resolution desktop). On Windows the game
+  makes its own mode with Switchres as it starts, 2560 x 224 at exactly 59.637 Hz, as GroovyMAME does, so CRT Emudriver
+  with EDID emulation is all it needs: no VMMaker modes. It always goes full screen on the CRT (it used to open a
+  window too large for the TV, spilling onto the other screen, when full screen was off), synced to the screen with the
+  menu compact. Set it again on the launcher: the old options are not carried over.
+- **CRT picture**: the picture's size and place on the CRT, set on the CRT itself from the menu (Display > Arcade
+  monitor): a test grid, the d-pad to move it, the shoulders to make it narrower or wider. The mode's own timings, as
+  GroovyMAME's geometry, never scaled; kept for every game on the computer.
 - **Less input lag with VSync on, full screen on Windows**: each frame's controls are read as late before the screen's
   refresh that shows it as the port can (a frame delay, as on an arcade monitor), instead of just after the frame
   before. The game keeps the board's pace and every frame goes up at the refresh it did; up to most of a refresh of
