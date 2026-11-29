@@ -406,7 +406,7 @@ private:
 #ifdef LAUNCHER_UPDATE_REPO
     // Updates (update.h): the card on the first page, where it is drawn when there is a new version (`top`) or
     // at the page's end when there is not (`always`: at the top either way)
-    void update_card(float width, bool top, bool always = false);
+    void update_card(float width, bool top, bool always = false, bool titled = true);  // (titled: its heading above it)
 #endif
     // A newer version is out (or being installed): the Games row's dot, and the Online page's prompt
     bool update_news() const;
@@ -421,6 +421,10 @@ private:
     char library_search_[96] = {};
     // The Library's drawers: closed when the launcher opens; Update opens by itself once, when a new version is found
     bool update_open_ = false, update_opened_ = false, filter_open_ = false;
+    float library_links_width() const;
+    void library_sort(std::vector<size_t>& games);  // (the Filter & Sort drawer's order)
+    std::map<std::string, long long> played_;      // (a game's id: its log's time, for Last played; 0: never played)
+    double played_checked_ = 0;
     std::string library_series_;  // (a series' name, kOtherSeries, or empty: every game)
     std::vector<std::string> listed_series_;  // (the series the Library has pills for, as last drawn)
     static constexpr const char* kOtherSeries = "\x01other";  // (the Other pill: the games in none of those)
