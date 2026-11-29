@@ -4312,7 +4312,7 @@ void Port::OpenOnlineMenu() {
         case OnlineRow::Fixed: return;
         }
         // (the mode starts again when the menu closes; not for Widescreen, which only changes how much of the court is shown)
-        if (r.mode != 0 && r.mode == running && r.feature != "widescreen") onlineChanged = true;
+        if (r.mode != 0 && r.mode == running && r.feature != "court_wide") onlineChanged = true; // (the Ball battle's Widescreen: shown at once)
     };
     online.leave = net->Hosting() && hostedFromMenu ? "Leave the match (play alone)" : "Leave the match";
     online.leaveDescription = net->Hosting() && hostedFromMenu ? "Ends the match for both: your own game comes back, still hosted."

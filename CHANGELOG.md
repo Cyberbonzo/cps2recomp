@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The Ball battle's Widescreen** is its own (on in the Enhanced preset): it widens the court while the Ball battle
+  lasts, and the game's own Widescreen (the Display tab's) is as it was afterwards. Online the host chooses it for both.
 - **A leaner in-game menu**: each tab keeps what a player changes while playing, the most changed first (Game: free
   play, run-ahead, rewind, practice point, rapid fire; Display: the shader, the picture's shape and scaling...). Set-once
   settings moved to the launcher: SOCD cleaner, Slowdown, Hidden characters, Straight to the title, SVG pictures, the

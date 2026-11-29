@@ -1153,6 +1153,7 @@ namespace {
         Start(machine, Kind::RingOut);
     }
     void StartCourt(Machine &machine) {
+        court::Widescreen(true); // (from the character choice on, as the court will be)
         Start(machine, Kind::Court);
     }
     void StartVsCpu(Machine &machine) {
@@ -1818,6 +1819,7 @@ namespace {
                 HandOver();
             }
         } else if (g.kind == Kind::Court) {
+            court::Widescreen(true); // (the Ball battle's own, changed in the menu while it lasts)
             // (no knock-out: the ball decides; a game won is shown, then the next begins where they stand)
             if (g.phase == Phase::Fighting) {
                 court::Frame(machine, lines, boxes, CameraX(), CameraY(), SeenLeft(), SeenRight());

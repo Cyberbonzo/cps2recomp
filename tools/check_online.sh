@@ -48,7 +48,7 @@
 # paused for both), goes to its Ball battle page and changes its own fighter, then closes the menu ten seconds later
 # (--menu-close, as Esc): the Ball battle starts again for both, with the new fighter. Every machine must play the court
 # (CPS2RECOMP_COURT_LOG's lines) and start it again on the same frame, and the logs still be the same; the replay of
-# the record is not tried (the mode began by an online event). BALL_KEYS: the menu's presses (u d l r, a), to that row.
+# the record is not tried (the mode began by an online event). BALL_KEYS: the menu's presses (u d l r, a; e: the next tab), to that row.
 # The court (in the host's widescreen) must be the same on every machine and no wider than the board places its objects
 # in (a CPS-1's 512 columns). STAGE=N plays on the menu's stage N (2 unless said); SHOTS=N and PRESENTS=N write each
 # machine's picture (--shot-every) and window's frame (--present-every) every N frames into work/<id>/check, to look at.
@@ -203,7 +203,7 @@ if [ -n "$ball" ]; then
         ball_menu=$((ball_at - 200))
         ball_close=$((ball_menu + 60))
     fi
-    join_ball=(--menu "$ball_menu:${BALL_KEYS:-daddddr}:$work/online-join-menu.png" --menu-close "$ball_close")
+    join_ball=(--menu "$ball_menu:${BALL_KEYS:-eddddr}:$work/online-join-menu.png" --menu-close "$ball_close")
     host_ball=(--net-command "$ball_at:mode=1:$ball_seed")
     if [ -n "${WIDE_SET:-}" ]; then
         wide_at=${WIDE_SET%%:*}; wide_to=${WIDE_SET#*:}
