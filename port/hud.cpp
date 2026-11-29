@@ -82,7 +82,7 @@ std::vector<HudPanel> HudPanels(int width, int height) {
     return panels;
 }
 
-void DrawHud(uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *panels, unsigned parts, const HudOpacity *pointOpacity) {
+void DrawHud(uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *panels, unsigned parts, const HudOpacity *opacity) {
     // The boxes first, so that the text is over them
     const recomp::text::Canvas canvas{pixels, width, height};
     for (const cps2recomp::HudBox &box : parts & kHudBoxes ? cps2recomp::Boxes() : std::vector<cps2recomp::HudBox>{}) {
@@ -91,6 +91,8 @@ void DrawHud(uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *pan
         }
         const float x = static_cast<float>(box.x), y = static_cast<float>(box.y);
         const float w = static_cast<float>(box.width), h = static_cast<float>(box.height);
+        // (the overlay opacity: the ink's share of each box's own)
+        const auto faded = [&](unsigned a) { return static_cast<uint8_t>(opacity ? a * opacity->ink / 255 : a); };
         if (box.x >= width || box.y >= height || box.x + box.width <= 0 || box.y + box.height <= 0) {
             continue;
         }
@@ -105,16 +107,16 @@ void DrawHud(uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *pan
                 const float half = rx * std::sqrt(1.0f - dy * dy);
                 const float from = std::round(cx - half), to = std::round(cx + half);
                 if (to > from) {
-                    canvas.Fill(from, y + static_cast<float>(row), to - from, 1, {box.r, box.g, box.b, box.fill});
+                    canvas.Fill(from, y + static_cast<float>(row), to - from, 1, {box.r, box.g, box.b, faded(box.fill)});
                 }
             }
             continue;
         }
-        canvas.Fill(x, y, w, h, {box.r, box.g, box.b, box.fill});
+        canvas.Fill(x, y, w, h, {box.r, box.g, box.b, faded(box.fill)});
         if (box.fill == 255) {
             continue;
         }
-        const recomp::text::Color line{box.r, box.g, box.b, 255};
+        const recomp::text::Color line{box.r, box.g, box.b, faded(255)};
         canvas.Fill(x, y, w, 1, line);
         canvas.Fill(x, y + h - 1, w, 1, line);
         canvas.Fill(x, y, 1, h, line);
@@ -124,12 +126,12 @@ void DrawHud(uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *pan
         if (panels) {
             panels->push_back({panel.x, panel.y, panel.width, panel.height});
         }
-        if (panel.pointMarker && pointOpacity) {
-            canvas.Fill(panel.x, panel.y, panel.width, panel.height, {20, 22, 30, pointOpacity->panel});
+        if (opacity) {
+            canvas.Fill(panel.x, panel.y, panel.width, panel.height, {20, 22, 30, opacity->panel});
             for (int y = 0; y < panel.height; ++y) {
                 const uint32_t *glyph = panel.pixels.data() + static_cast<size_t>(y) * panel.width;
                 uint32_t *row = pixels + static_cast<size_t>(panel.y + y) * width + panel.x;
-                const unsigned alpha = pointOpacity->ink;
+                const unsigned alpha = opacity->ink;
                 for (int x = 0; x < panel.width; ++x) {
                     if (glyph[x] == kPanelColour) continue;
                     const auto channel = [&](unsigned shift) {

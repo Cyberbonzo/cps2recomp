@@ -830,7 +830,7 @@ inline constexpr recomp::i18n::Entry kSpanish[] = {
     {"Retain short taps", "Conservar pulsaciones breves"},
     {"Current state", "Estado actual"},
     {"Retain short taps plays recent changes in order when frames resume. Current state uses only what you hold when a frame advances. This choice applies to your controllers.", "Conservar pulsaciones breves aplica los cambios recientes en orden al reanudarse el juego. Estado actual usa solo lo que mantienes pulsado cuando avanza un fotograma. Esta opción se aplica a tus mandos."},
-    {"Online HUD opacity", "Opacidad del HUD en línea"},
+    {"Overlay opacity", "Opacidad de las superposiciones"},
     {"Fade the names, point markers, streak, set score and network readings on your screen.", "Atenúa los nombres, los indicadores de quién está en juego, la racha, el marcador y los datos de red en tu pantalla."},
     {"Faint", "Tenue"},
     {"High contrast", "Alto contraste"},

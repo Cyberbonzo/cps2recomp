@@ -819,7 +819,7 @@ inline constexpr recomp::i18n::Entry kPortuguese[] = {
     {"Retain short taps", "Manter toques rápidos"},
     {"Current state", "Estado atual"},
     {"Retain short taps plays recent changes in order when frames resume. Current state uses only what you hold when a frame advances. This choice applies to your controllers.", "Manter toques rápidos aplica as mudanças recentes em ordem quando o jogo volta a avançar. Estado atual usa apenas o que você mantém pressionado quando um quadro avança. A escolha vale para os seus controles."},
-    {"Online HUD opacity", "Opacidade do HUD online"},
+    {"Overlay opacity", "Opacidade das sobreposições"},
     {"Fade the names, point markers, streak, set score and network readings on your screen.", "Atenua os nomes, os indicadores de quem está em jogo, a sequência de vitórias, o placar e os dados de rede na sua tela."},
     {"Faint", "Discreto"},
     {"High contrast", "Alto contraste"},
