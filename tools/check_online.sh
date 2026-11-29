@@ -52,11 +52,22 @@
 # The court (in the host's widescreen) must be the same on every machine and no wider than the board places its objects
 # in (a CPS-1's 512 columns). STAGE=N plays on the menu's stage N (2 unless said); SHOTS=N and PRESENTS=N write each
 # machine's picture (--shot-every) and window's frame (--present-every) every N frames into work/<id>/check, to look at.
+# WIDESCREEN=H:J (each 0 or 1; 1:0 unless said) gives the host and the joining side their own Widescreen: the match takes the
+# host's (netplay.cpp, Shared), so 0:1 is a 4:3 host with a joining side that likes widescreen, and 1:0 the reverse. A 4:3
+# Ball battle is looked at through a frame of the wider court (Port::Framed), made from the picture without the game's panel,
+# and a fighter the panel's test takes for the panel is missing from it (the Street Fighter II games' fighters, whose colour
+# sets vary): the court's log then says how many pixels that picture has different from the game's, and a fighter is
+# thousands, so BALL fails over 400. WIDE_SET=FRAME:0|1 has the host change Widescreen from its Ball battle page at FRAME
+# (--net-command set=widescreen:V): every machine must take it on the same frame, nobody's court restarting. PICK_FIRST=1
+# has the joining side choose its fighter in its menu before the host starts the Ball battle (it has the page then too):
+# the pick must be had by every machine before the mode starts, and nothing starts again. HOST_FEATURES and JOIN_FEATURES
+# add features to the host's and the joining side's own (court_camera=1: the court's camera that follows the play).
 # SEATS=FRAME:LAYOUT (a match of four, or of two): the host changes the seats at FRAME (issue #448: --net-command
 # FRAME:seats=LAYOUT, e.g. 1200:1.0.3.2 swaps the sides at four machines, 1200:1.0 at two); every machine must make it, the same frame, and the logs and the
 # replay of the host's record still be the same.
 #
-#   [ARCADE=1] [FOUR=1 | MACHINES=3|4 | PEOPLE=1,2,1] [FIRST_TO=0|3|5|10] [WATCH=1] [SEATS=FRAME:LAYOUT] [BALL=FRAME[:SEED]] [JOIN_ROM=<set>]
+#   [ARCADE=1] [FOUR=1 | MACHINES=3|4 | PEOPLE=1,2,1] [FIRST_TO=0|3|5|10] [WATCH=1] [SEATS=FRAME:LAYOUT] [BALL=FRAME[:SEED]]
+#     [WIDESCREEN=H:J] [WIDE_SET=FRAME:0|1] [PICK_FIRST=1] [JOIN_ROM=<set>]
 #     GAME=<id> check_online.sh [FRAMES]
 set -eu
 GAME=${GAME:?which game: GAME=<id>}
@@ -137,7 +148,11 @@ done
 # (the features that change play, as tools/check_rollback.sh has them, but for the custom colours: each player's own)
 play=$("build/$GAME/$GAME" --list-features 2>&1 | awk -F'\t' '($2=="Game"||$2=="Cheats"||$2=="Display") && NF==5 &&
     $1 !~ /^(display_|window_size|run_ahead|custom_soundtrack|widescreen_walls|custom_colours)/ {print $1}' | paste -sd, -)
-play="${play:+$play,}widescreen"
+# (WIDESCREEN=H:J, each 0 or 1: the host's and the joining side's own widescreen; the match takes the host's)
+wide=${WIDESCREEN:-1:0}
+case "$wide" in [01]:[01]) ;; *) echo "WIDESCREEN: HOST:JOIN, each 0 or 1"; exit 1 ;; esac
+[ "${wide%%:*}" = 1 ] && play="${play:+$play,}widescreen"
+[ "${wide#*:}" = 1 ] && guest_set="${guest_set:+$guest_set,}widescreen"
 if [ -n "${SLOWDOWN:-}" ]; then
     case "$SLOWDOWN" in 0|1) ;; *) echo "SLOWDOWN must be 0 (Arcade perfect) or 1 (None)"; exit 1 ;; esac
     if ! "build/$GAME/$GAME" --list-features | awk -F'\t' '$1=="slowdown" && $2=="Game" && $6=="Arcade perfect|None" {found=1} END {exit !found}'; then
@@ -151,6 +166,9 @@ if "build/$GAME/$GAME" --list-features 2>&1 | awk -F'\t' '$1=="stage" && $2=="St
     play="$play,stage=${STAGE:-2}"
 fi
 if [ -n "$first_to" ]; then play="$play,online_first_to=$first_to"; fi
+# (HOST_FEATURES and JOIN_FEATURES: more features for each side's own, e.g. court_camera=1, how each looks at the court)
+play="${play:+$play,}${HOST_FEATURES:-}"; play=${play%,}
+[ -n "${JOIN_FEATURES:-}" ] && guest_set="${guest_set:+$guest_set,}$JOIN_FEATURES"
 training=${TRAINING:-}
 ball=${BALL:-}
 if [ -n "$ball" ]; then
@@ -179,7 +197,19 @@ if [ -n "$training" ]; then
 fi
 if [ -n "$ball" ]; then
     ball_menu=$((ball_at + 300))
-    join_ball=(--menu "$ball_menu:${BALL_KEYS:-daddddr}:$work/online-join-menu.png" --menu-close "$((ball_menu + 600))")
+    ball_close=$((ball_menu + 600))
+    if [ -n "${PICK_FIRST:-}" ]; then
+        # (before the host starts it: the joining side's page has its own fighter then, and nothing starts again)
+        ball_menu=$((ball_at - 200))
+        ball_close=$((ball_menu + 60))
+    fi
+    join_ball=(--menu "$ball_menu:${BALL_KEYS:-daddddr}:$work/online-join-menu.png" --menu-close "$ball_close")
+    host_ball=(--net-command "$ball_at:mode=1:$ball_seed")
+    if [ -n "${WIDE_SET:-}" ]; then
+        wide_at=${WIDE_SET%%:*}; wide_to=${WIDE_SET#*:}
+        case "$wide_to" in 0|1) ;; *) echo "WIDE_SET: FRAME:0 or FRAME:1"; exit 1 ;; esac
+        host_ball+=(--net-command "$wide_at:set=widescreen:$wide_to")
+    fi
 fi
 # (the people at each machine, and the made-up play's players)
 if [ -n "$tag_mode" ]; then
@@ -238,7 +268,7 @@ said() { # FILE PATTERN: once a line of FILE has it (10 seconds at most)
 }
 side host --net-delay "$host_delay" --auto "11:0:$hostPeople" --features "$play" --host "$port" --record "$work/online-host.mov" ${arcade:+--net-arcade} \
     --net-people "$hostPeople" --net-name "Host P1" --net-say "hello from the host" ${watch_args[@]+"${watch_args[@]}"} \
-    ${SEATS:+--net-command "${SEATS%%:*}:seats=${SEATS#*:}"} ${host_training[@]+"${host_training[@]}"} ${ball:+--net-command "$ball_at:mode=1:$ball_seed"} &
+    ${SEATS:+--net-command "${SEATS%%:*}:seats=${SEATS#*:}"} ${host_training[@]+"${host_training[@]}"} ${host_ball[@]+"${host_ball[@]}"} &
 pids=$!
 # (the joining side once the host waits: its socket is open by then, however long the game took to start)
 said "$work/online-host.err" '^online: Waiting for' || { echo "FAILED: host not waiting after 10 seconds"; exit 1; }
@@ -500,9 +530,50 @@ if [ -n "$ball" ]; then
         echo "ok: the court ${widths:-?} columns wide on every machine (the board's objects: $most)"
         echo "ok: every machine played the Ball battle (from frame $ball_at, seed $ball_seed; host: $(grep '^court t' "$work/online-host.err" | tail -1 | grep -o 'score [0-9-]*'))"
     fi
+    # (looked at through a frame, as the 4:3 court is: the picture it is made of has the fighters, the court's log says)
+    for name in host $joiners; do
+        framed=$(grep -c '^court framed picture' "$work/online-$name.err" || true)
+        most=$(grep '^court framed picture' "$work/online-$name.err" | awk '{print $6}' | sort -n | tail -1)
+        if [ "${wide%%:*}" = 0 ] && [ "${framed:-0}" -lt 20 ]; then
+            echo "FAILED: the $name's 4:3 court was not looked at through a frame (${framed:-0} lines of the picture it is made of)"; status=1
+        elif [ "${most:-0}" -gt 400 ]; then
+            echo "FAILED: the $name's 4:3 court's picture has $most pixels not the game's: a fighter missing from it (the panel's test takes it for the panel)"; status=1
+        elif [ "${framed:-0}" -gt 0 ]; then
+            echo "ok: the $name's court looked at through a frame has both fighters (at most ${most:-0} pixels not the game's, over $framed readings)"
+        fi
+    done
+    if [ -n "${WIDE_SET:-}" ]; then
+        # (the host's Widescreen from its page: the same frame on every machine, and the court not started again by it)
+        wide_frames=""
+        for name in host $joiners; do
+            wide_frames="$wide_frames $(sed -n "s/^online: the host set widescreen=$wide_to at frame \([0-9]*\)\$/\1/p" "$work/online-$name.err" | head -1)"
+        done
+        if [ "$(printf '%s\n' $wide_frames | sort -u | wc -l | tr -d ' ')" != 1 ] || [ -z "$(printf '%s' $wide_frames)" ]; then
+            echo "FAILED: Widescreen set by the host was not taken on the same frame on every machine (frames:$wide_frames)"; status=1
+        else
+            echo "ok: the host's Widescreen=$wide_to taken on frame$wide_frames on every machine"
+        fi
+    fi
+    if [ -n "${PICK_FIRST:-}" ]; then
+        # (the joining side's fighter chosen before the host started: every machine has it first, and nothing starts again)
+        for name in host $joiners; do
+            picked=$(grep -nE '^online: (Joiner|You) picked' "$work/online-$name.err" | head -1 | cut -d: -f1)
+            started=$(grep -n '^online: mode 1 started at frame' "$work/online-$name.err" | head -1 | cut -d: -f1)
+            if [ -z "$picked" ] || [ -z "$started" ] || [ "$picked" -gt "$started" ]; then
+                echo "FAILED: the $name did not have the joining side's fighter before the Ball battle started (pick line ${picked:-none}, start line ${started:-none}; menu: $work/online-join-menu.png)"; status=1
+            fi
+        done
+        if grep -q '^online: mode 1 started again' "$work/online-host.err"; then
+            echo "FAILED: the Ball battle started again after a pick made before it began"; status=1
+        else
+            [ "$status" = 0 ] && echo "ok: the joining side chose its fighter before the Ball battle began, every machine had it first"
+        fi
+    fi
     # (the joining side's fighter changed in its menu: the Ball battle again for both, on the same frame)
     again=$(sed -n 's/^online: mode 1 started again at frame \([0-9]*\)$/\1/p' "$work/online-host.err" | head -1)
-    if [ -z "$again" ]; then
+    if [ -n "${PICK_FIRST:-}" ]; then
+        :
+    elif [ -z "$again" ]; then
         echo "FAILED: the Ball battle didn't start again after the joining side's change (menu: $work/online-join-menu.png)"; status=1
     else
         for name in $joiners; do
