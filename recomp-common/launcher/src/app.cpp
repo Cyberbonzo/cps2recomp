@@ -24,9 +24,12 @@
 #include <jni.h>
 #endif
 
+#include "chime.h"
+#include "video_keys.h"
 #include "folders.h"
 #include "gamepads.h"
 #include "i18n.h"
+#include "icon.h"
 #include "layout.h"
 #include "menu_buttons.h"
 #include "online.h"
@@ -228,6 +231,21 @@ std::vector<Target> targets() {
     return list;
 }
 
+// Where a switch is kept: a global one in [video] (the same for every game), another in the game's own section
+const std::string& toggle_section(const std::string& video_section, const launcher::Toggle& toggle) {
+    static const std::string kGlobal = "video";
+    return toggle.global ? kGlobal : video_section;
+}
+
+// A variable of this process, which the games it starts have too
+void set_variable(const char* name, const std::string& value) {
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+
 bool toggle_state(const recomp::Ini& prefs, const std::string& section, const launcher::Toggle& toggle) {
     std::string value = prefs.get(section, toggle.key);
     return toggle.on_by_default ? value != "0" : value == "1";
@@ -243,7 +261,7 @@ std::vector<std::string> arguments_for(const recomp::Ini& prefs, const Target& t
         for (const launcher::Toggle& toggle : about.display) {
             if (std::strcmp(toggle.key, key) == 0) {
                 // (a switch that needs another is only on with it)
-                return toggle_state(prefs, target.video_section, toggle) && (!toggle.needs || launch.on(toggle.needs));
+                return toggle_state(prefs, toggle_section(target.video_section, toggle), toggle) && (!toggle.needs || launch.on(toggle.needs));
             }
         }
         return false;
@@ -257,6 +275,16 @@ std::vector<std::string> arguments_for(const recomp::Ini& prefs, const Target& t
         return std::string();
     };
     std::vector<std::string> arguments = about.arguments(launch);
+    // (where the game finds the switches it may change itself: Toggle::global)
+    std::string global;
+    for (const launcher::Toggle& toggle : about.display) {
+        if (toggle.global) {
+            global += (global.empty() ? "" : ",") + std::string(toggle.key);
+        }
+    }
+    set_variable("RECOMP_LAUNCHER_INI", prefs.path().u8string());
+    set_variable("RECOMP_LAUNCHER_VIDEO", target.video_section);
+    set_variable("RECOMP_LAUNCHER_GLOBAL", global);
     if (about.mute_argument && prefs.get("audio", "muted") == "1") {
         arguments.push_back(about.mute_argument);
     }
@@ -675,6 +703,7 @@ App::App(SDL_Window* window)
       prefs_(folder_ / "launcher.ini"),
       program_folder_(base_path()),
       about_(the_description()) {
+    recomp::sdl::SetWindowIcon(window_, about_.icon_png, about_.icon_png_size);
     if (tabbed()) {
         ui::set_menu_look(true);
         ui::apply_style(ui::scale());
@@ -690,6 +719,7 @@ App::App(SDL_Window* window)
     }
     // (controllers SDL doesn't know: gamecontrollerdb.txt beside the launcher or in its folder, as the game reads it)
     recomp::AddGamepadMappings({program_folder_, folder_});
+    recomp::MapUnknownJoysticks();  // (and any still unknown: an arcade stick in DirectInput mode)
     for (const Target& target : targets()) {
         auto slot = std::make_unique<Slot>(target.folder / "settings.ini");
         slot->about = target.about;
@@ -751,6 +781,7 @@ App::App(SDL_Window* window)
         // once the check of a remembered one is done: frame(), which knows whether it turned out usable)
         beside_wanted_ = beside_wanted_ || (one.about->game_page && one.about->find_beside);
     }
+    migrate_global_display();
     find_shared();
     give_shared();
     if (!collection_ && about_.game_page && (about_.open_on_game_page || about_.own_pages_after_game)) {
@@ -838,7 +869,7 @@ bool App::any_running() const {
 }
 
 bool App::navigation_paused() const {
-    if (capture_action_ >= 0 || nav_hold_) {
+    if (capture_action_ >= 0 || nav_hold_ || pad_setup_on_) {
         return true;
     }
     if (collection_) {
@@ -1391,6 +1422,67 @@ std::vector<std::string> import_files(const std::filesystem::path& folder, bool 
     return paths;
 }
 
+// A folder (a custom soundtrack's, say) is not copied: the system's folder picker gives a tree's content:// URI, which
+// the app keeps the right to read (takePersistableUriPermission) and the game reads the files of through the activity
+// (descriptors, not paths), in the port's Java:
+//   void pickFolder()   the picker (ACTION_OPEN_DOCUMENT_TREE)
+//   String pickFolderResult()   the tree's URI, "" if none was chosen, or null while it is choosing
+// The URI, once chosen (on a thread of the caller's: it waits for the player); "" for none
+std::string pick_folder() {
+    std::string uri;
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) {
+        return uri;
+    }
+    jclass activity_class = env->GetObjectClass(activity);
+    jmethodID pick = env->GetMethodID(activity_class, "pickFolder", "()V");
+    jmethodID result = env->GetMethodID(activity_class, "pickFolderResult", "()Ljava/lang/String;");
+    if (pick && result) {
+        env->CallVoidMethod(activity, pick);
+        for (;;) {
+            SDL_Delay(100);
+            jstring text = static_cast<jstring>(env->CallObjectMethod(activity, result));
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                break;
+            }
+            if (!text) {
+                continue;
+            }
+            const char* chars = env->GetStringUTFChars(text, nullptr);
+            uri = chars ? chars : "";
+            env->ReleaseStringUTFChars(text, chars);
+            env->DeleteLocalRef(text);
+            break;
+        }
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+    env->DeleteLocalRef(activity_class);
+    env->DeleteLocalRef(activity);
+    return uri;
+}
+
+// A tree's URI as the player reads it: its path ("primary:Music/Soundtrack"), the part after /tree/ decoded
+std::string tree_name(const std::string& uri) {
+    const size_t at = uri.find("/tree/");
+    if (uri.rfind("content://", 0) != 0 || at == std::string::npos) {
+        return uri;
+    }
+    std::string name;
+    for (size_t i = at + 6; i < uri.size(); i++) {
+        if (uri[i] == '%' && i + 2 < uri.size() && std::isxdigit(static_cast<unsigned char>(uri[i + 1])) && std::isxdigit(static_cast<unsigned char>(uri[i + 2]))) {
+            name += static_cast<char>(std::stoi(uri.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            name += uri[i];
+        }
+    }
+    return name;
+}
+
 // Where those copies go: a folder beside the launcher's own (one game's file is still found among the others there)
 std::filesystem::path imported_folder() {
     return player_folder(LAUNCHER_GAME_NAME, LAUNCHER_HOME_ENV) / "roms";
@@ -1496,6 +1588,23 @@ void App::choose_folder_for(size_t which, int choice) {
         std::lock_guard<std::mutex> lock(mutex_);
         picked_choice_ = choice;
     }
+#ifdef __ANDROID__
+    // (the system's folder picker, which keeps the right to read the tree it gives)
+    std::thread([this] {
+        const std::string uri = pick_folder();
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!uri.empty()) {
+                picked_ = uri;
+                picked_folder_ = true;
+            } else {
+                picked_choice_ = -1;
+            }
+        }
+        wake();
+    }).detach();
+    return;
+#endif
     SDL_ShowOpenFolderDialog(
         [](void* self, const char* const* files, int) {
             App* app = static_cast<App*>(self);
@@ -1734,17 +1843,18 @@ bool App::toggle_on(const Slot& one, const launcher::Toggle& toggle) const {
             }
         }
     }
-    return toggle_state(prefs_, one.video_section, toggle);
+    return toggle_state(prefs_, toggle_section(one.video_section, toggle), toggle);
 }
 
 void App::set_toggle(Slot& one, const launcher::Toggle& toggle, bool on) {
-    prefs_.set(one.video_section, toggle.key, on ? "1" : "0");
+    launcher::reread_switches(prefs_, one.about->display, one.video_section);  // (a running game may have changed others)
+    prefs_.set(toggle_section(one.video_section, toggle), toggle.key, on ? "1" : "0");
     for (const launcher::Toggle& other : one.about->display) {
         if (on && toggle.needs && std::strcmp(other.key, toggle.needs) == 0) {
-            prefs_.set(one.video_section, other.key, "1");  // (what it needs comes on with it)
+            prefs_.set(toggle_section(one.video_section, other), other.key, "1");  // (what it needs comes on with it)
         }
         if (!on && other.needs && std::strcmp(other.needs, toggle.key) == 0) {
-            prefs_.set(one.video_section, other.key, "0");  // (what needs it goes off with it)
+            prefs_.set(toggle_section(one.video_section, other), other.key, "0");  // (what needs it goes off with it)
         }
     }
     prefs_.save();
@@ -1975,6 +2085,12 @@ bool App::consume(const SDL_Event& event) {
     if (capture_action_ >= 0 && capture(event)) {
         return true;
     }
+    if (pad_setup_on_ && pad_setup_event(event)) {
+        return true;
+    }
+    if (event.type == SDL_EVENT_JOYSTICK_ADDED) {
+        recomp::MapUnknownJoystick(event.jdevice.which);  // (the Controllers page lists the gamepads each frame)
+    }
     if (event.type == SDL_EVENT_GAMEPAD_ADDED && interactive_ && SDL_GetTicks() < 2000) {
         show_focus_ = true;  // (a gamepad that was there when the launcher started)
     }
@@ -2098,6 +2214,8 @@ void App::frame() {
         Slot& one = *slots_[which];
         if (one.was_running && !one.game.running()) {
             one.settings.load();
+            // (a switch its menu changed, Widescreen: in launcher.ini, which this launcher keeps in memory)
+            launcher::reread_switches(prefs_, one.about->display, one.video_section);
             after_game(one);
             show_focus_ = interactive_ && SDL_HasGamepad();  // (back from the game with a gamepad in hand)
             one.was_running = false;
@@ -2187,6 +2305,131 @@ void App::pad_test_frame() {
         ui::request_frames(2);  // (the hold is timed while frames are drawn)
     }
     test_shown_ = false;
+    if (pad_setup_on_) {
+        // (it ends when the page is no longer shown or the controller goes; ten seconds with nothing pressed skips the step)
+        if (!pad_setup_shown_ || !SDL_GetJoystickFromID(pad_setup_.id())) {
+            end_pad_setup(false);
+        } else if (SDL_GetTicks() - pad_setup_since_ >= 10000) {
+            pad_setup_.Skip();
+            pad_setup_since_ = SDL_GetTicks();
+            if (pad_setup_.done()) {
+                end_pad_setup(true);
+            }
+        }
+        ui::request_frames(2);
+    }
+    pad_setup_shown_ = false;
+}
+
+// ---- Set up buttons ------------------------------------------------------------------------
+
+namespace {
+std::string pad_guid(SDL_JoystickID id) {
+    char guid[33];
+    SDL_GUIDToString(SDL_GetJoystickGUIDForID(id), guid, sizeof(guid));
+    return guid;
+}
+}  // namespace
+
+bool App::has_saved_pad_mapping(SDL_JoystickID id) const {
+    return recomp::HasMappingLine(recomp::ReadPadMappings(folder_), pad_guid(id), SDL_GetPlatform());
+}
+
+void App::begin_pad_setup(SDL_JoystickID id) {
+    SDL_Joystick* joystick = SDL_OpenJoystick(id);
+    if (!joystick) {
+        return;
+    }
+    // (what SDL had for it, for Reset to default, unless that is a saved setup)
+    const std::string guid = pad_guid(id);
+    if (!pad_defaults_.count(guid) && SDL_IsGamepad(id) && !has_saved_pad_mapping(id)) {
+        if (char* now = SDL_GetGamepadMappingForID(id)) {
+            pad_defaults_[guid] = now;
+            SDL_free(now);
+        }
+    }
+    pad_setup_.Begin(joystick);
+    SDL_CloseJoystick(joystick);  // (the gamepad stays open, and the raw events come with it)
+    pad_setup_on_ = true;
+    pad_setup_shown_ = true;  // (drawn from the next frame on)
+    pad_setup_since_ = SDL_GetTicks();
+    pad_setup_note_.clear();
+    testing_pad_ = 0;
+}
+
+// Over: all the steps done (or `save` false: left, nothing kept). The mapping is used at once and kept in gamecontrollerdb.txt.
+void App::end_pad_setup(bool save) {
+    const SDL_JoystickID id = pad_setup_.id();
+    pad_setup_on_ = false;
+    nav_hold_ = true;  // (the button last pressed is not the launcher's until it is let go)
+    pad_setup_note_pad_ = id;
+    if (!save || !pad_setup_.any()) {
+        pad_setup_note_ = save ? "Nothing was pressed, so nothing changed." : "Cancelled: nothing changed.";
+        return;
+    }
+    const char* name = SDL_GetJoystickNameForID(id);
+    const std::string line = recomp::BuildPadMapping(pad_guid(id), name ? name : "", SDL_GetPlatform(), pad_setup_.inputs());
+    if (SDL_AddGamepadMapping(line.c_str()) < 0) {
+        pad_setup_note_ = "That layout could not be used.";
+        return;
+    }
+    pad_setup_note_ = recomp::SavePadMapping(folder_, pad_guid(id), SDL_GetPlatform(), line)
+                          ? "Saved: every game uses this layout from now on."
+                          : "In use now, but it could not be saved.";
+}
+
+// The saved layout removed; the controller goes back to what SDL had for it (or the generic guess)
+void App::reset_pad_setup(SDL_JoystickID id) {
+    recomp::SavePadMapping(folder_, pad_guid(id), SDL_GetPlatform(), "");
+    const auto before = pad_defaults_.find(pad_guid(id));
+    const std::string mapping = before != pad_defaults_.end() ? before->second : recomp::GenericPadMapping(id);
+    if (!mapping.empty()) {
+        SDL_AddGamepadMapping(mapping.c_str());
+    }
+    pad_setup_note_ = "Back to the default layout.";
+    pad_setup_note_pad_ = id;
+}
+
+// While a setup waits for a button: the controller's own events are the setup's (its raw ones are what is asked for, its
+// gamepad ones must not move the launcher), Esc leaves and Space skips the step.
+bool App::pad_setup_event(const SDL_Event& event) {
+    if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
+        const SDL_Scancode key = event.key.scancode;
+        if (key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_SPACE) {
+            if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+                if (key == SDL_SCANCODE_ESCAPE) {
+                    end_pad_setup(false);
+                } else {
+                    pad_setup_.Skip();
+                    pad_setup_since_ = SDL_GetTicks();
+                    if (pad_setup_.done()) {
+                        end_pad_setup(true);
+                    }
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+    if (event.type == SDL_EVENT_JOYSTICK_REMOVED && event.jdevice.which == pad_setup_.id()) {
+        end_pad_setup(false);
+        return false;
+    }
+    if (event.type >= SDL_EVENT_GAMEPAD_AXIS_MOTION && event.type <= SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED) {
+        return event.gbutton.which == pad_setup_.id();  // (every gamepad event has its device first after the common fields)
+    }
+    const int before = pad_setup_.step();
+    if (!pad_setup_.Feed(event)) {
+        return false;
+    }
+    if (pad_setup_.step() != before) {
+        pad_setup_since_ = SDL_GetTicks();
+        ui::request_frames(2);
+        if (pad_setup_.done()) {
+            end_pad_setup(true);
+        }
+    }
+    return true;
 }
 
 // What the arrow keys and a gamepad do beyond moving the ring and pressing what it is on (which is ImGui's).
@@ -2674,13 +2917,18 @@ void App::file_card(size_t which, float width) {
 void App::display_cards(size_t which, float width) {
     const ui::Palette& p = ui::palette();
     Slot& one = *slots_[which];
-    if (!one.about->display.empty()) {
+    // (a collection's global switches are on its Games page: global_display_card)
+    auto shown_here = [&](const launcher::Toggle& toggle) { return !(collection_ && toggle.global); };
+    if (std::any_of(one.about->display.begin(), one.about->display.end(), shown_here)) {
         ui::gap(24);
         ui::text("DISPLAY", Font::Semibold, ui::size::kDetail, p.secondary);
         ui::gap(10);
         Card display(width);
         bool first = true;
         for (const launcher::Toggle& toggle : one.about->display) {
+            if (!shown_here(toggle)) {
+                continue;
+            }
             if (!first) {
                 inset_separator(width);
             }
@@ -2720,7 +2968,12 @@ void App::display_cards(size_t which, float width) {
             }
             first = false;
             std::string chosen = prefs_.get(one.file_section, folder.key);
-            std::string detail = chosen.empty() ? std::string(folder.detail) : ui::fit_start(chosen, Font::Regular, ui::size::kDetail, width - px(300));
+#ifdef __ANDROID__
+            const std::string shown = tree_name(chosen);
+#else
+            const std::string& shown = chosen;
+#endif
+            std::string detail = chosen.empty() ? std::string(folder.detail) : ui::fit_start(shown, Font::Regular, ui::size::kDetail, width - px(300));
             ImGui::PushID(static_cast<int>(n));
             row(width, folder.title, detail.c_str(), chosen.empty() ? 130.0f : 230.0f, 36.0f, [&] {
                 if (!chosen.empty()) {
@@ -2731,7 +2984,12 @@ void App::display_cards(size_t which, float width) {
                 }
                 if (ui::button("Choose…", Kind::Secondary, 130.0f)) {
                     // (the system's folder dialog wants a mouse or a keyboard)
+                    // (Android's picker takes a gamepad too, and the app's own browser cannot see a tree)
+#ifdef __ANDROID__
+                    if (false) {
+#else
                     if (ui::gamepad_in_use()) {
+#endif
                         open_browser(which, true);
                         browse_choice_ = static_cast<int>(n);
                         if (!chosen.empty()) {
@@ -2745,6 +3003,84 @@ void App::display_cards(size_t which, float width) {
             ImGui::PopID();
         }
         sound.end();
+    }
+}
+
+// A collection's global Display switches (Toggle::global): the first game's words for each, one card for every game
+std::vector<std::pair<size_t, const launcher::Toggle*>> App::global_toggles() const {
+    std::vector<std::pair<size_t, const launcher::Toggle*>> list;
+    if (!collection_) {
+        return list;
+    }
+    for (size_t which = 0; which < slots_.size(); which++) {
+        for (const launcher::Toggle& toggle : slots_[which]->about->display) {
+            if (toggle.global && std::none_of(list.begin(), list.end(), [&](const auto& have) { return std::strcmp(have.second->key, toggle.key) == 0; })) {
+                list.push_back({which, &toggle});
+            }
+        }
+    }
+    return list;
+}
+
+void App::global_display_card(float width) {
+    const std::vector<std::pair<size_t, const launcher::Toggle*>> list = global_toggles();
+    if (list.empty()) {
+        return;
+    }
+    ui::gap(24);
+    ui::text("DISPLAY", Font::Semibold, ui::size::kDetail, ui::palette().secondary);
+    ui::gap(10);
+    Card card(width);
+    bool first = true;
+    for (const auto& entry : list) {
+        if (!first) {
+            inset_separator(width);
+        }
+        first = false;
+        Slot& one = *slots_[entry.first];
+        const launcher::Toggle& toggle = *entry.second;
+        bool on = toggle_on(one, toggle);
+        std::string id = std::string("##global_") + toggle.key;
+        row(width, toggle.title, toggle.detail, 42.0f, 24.0f, [&] {
+            if (ui::toggle(id.c_str(), on)) {
+                set_toggle(one, toggle, !on);
+            }
+        });
+    }
+    card.end();
+}
+
+// The global switches before this launcher had them were each game's own ([video.<id>]). The one for every game is
+// taken from the game played last that had it set (its log is the latest written), else it is the switch's default.
+void App::migrate_global_display() {
+    for (const auto& entry : global_toggles()) {
+        const launcher::Toggle* toggle = entry.second;
+        if (!prefs_.get("video", toggle->key).empty()) {
+            continue;
+        }
+        std::filesystem::file_time_type latest{};
+        std::string value;
+        bool found = false;
+        for (const auto& slot : slots_) {
+            for (const launcher::Toggle& own : slot->about->display) {
+                const std::string kept = prefs_.get(slot->video_section, toggle->key);
+                if (!own.global || std::strcmp(own.key, toggle->key) != 0 || kept.empty()) {
+                    continue;
+                }
+                std::error_code error;
+                const auto played = std::filesystem::last_write_time(slot->folder / "logs" / "game.log", error);
+                const auto when = error ? std::filesystem::file_time_type::min() : played;
+                if (!found || when > latest) {
+                    found = true;
+                    latest = when;
+                    value = kept;
+                }
+            }
+        }
+        if (found) {
+            prefs_.set("video", toggle->key, value);
+            prefs_.save();
+        }
     }
 }
 
@@ -3028,9 +3364,16 @@ int App::delay_chosen(const launcher::Online& online) const {
     return delay.size() == 1 && delay[0] >= '0' && delay[0] <= '8' ? delay[0] - '0' : std::clamp(online.delay_default, 0, 8);
 }
 
-void App::arcade_row(float width, const launcher::Online& online) {
+void App::arcade_row(float width, const launcher::Online& online, bool first) {
+    // (a line above each row, but the card's first when `first`)
+    const auto line = [&] {
+        if (!first) {
+            inset_separator(width);
+        }
+        first = false;
+    };
     if (online.spectators_argument) {
-        inset_separator(width);
+        line();
         const bool on = spectators_on(online);
         row(width, "Allow spectators", "Let viewers watch your running match from the public lobby. Viewers cannot control the players.",
             42.0f, 24.0f, [&] {
@@ -3041,7 +3384,7 @@ void App::arcade_row(float width, const launcher::Online& online) {
             });
     }
     if (online.delay_argument) {
-        inset_separator(width);
+        line();
         int chosen = delay_chosen(online);
         const std::string usual = std::to_string(std::clamp(online.delay_default, 0, 8));
         std::vector<std::string> frames;
@@ -3068,7 +3411,7 @@ void App::arcade_row(float width, const launcher::Online& online) {
     if (!online.arcade_argument) {
         return;
     }
-    inset_separator(width);
+    line();
     const bool on = prefs_.get("online", "arcade") == "1";
     row(width, "Arcade while waiting",
         "Play the game on your own until someone joins. They come into the game as it is, and press Start to challenge you.",
@@ -3225,9 +3568,8 @@ void App::online_page(float width) {
         ui::gap(24);
     }
 #endif
-    // The players' meeting place (Collection::community_url), first, so that nobody misses it
-    community_card(width, collection_->community_url, collection_->community_title, collection_->community_detail,
-                   collection_->community_button);
+    // (the players' meeting place, Collection::community_url: on the Games page, so that this one starts with the
+    // matches; testers' feedback, cps2recomp #500)
     if (collection_->room) {
         invitations_card(width);
     }
@@ -3412,7 +3754,6 @@ void App::online_page(float width) {
             inset_separator(width);
             feature_row(width, feature, set_feature, offered, set_offered);
         }
-        arcade_row(width, online);
     }
     host.end();
     if (collection_->room) {
@@ -3424,10 +3765,19 @@ void App::online_page(float width) {
         layout::label("IN A MATCH");
         feature_list(width, match_rows, "", set_feature, offered, set_offered, false);
     }
-    // Last, what is seldom changed: the player's own name and country, and a code for an unlisted match
-    you_card(width);
+    // (a code for an unlisted match: a way into a match, so above the settings)
     if (collection_->code_lookup) {
         join_code_card(width);
+    }
+    // Last, what is seldom changed (so that finding a match needs no scrolling past it): the player's own name and
+    // country, and the hosting settings (spectators, input delay, the arcade while waiting)
+    you_card(width);
+    if (!playable.empty()) {
+        ui::gap(24);
+        layout::label("HOSTING SETTINGS");
+        Card settings(width);
+        arcade_row(width, slots_[playable[0]]->about->online, true);
+        settings.end();
     }
     (void)p;
 }
@@ -3578,6 +3928,25 @@ void App::follow_room(bool here) {
                                                                         [&](const auto& i) { return i.code == code; });
                                                 }),
                                  room_answered_.end());
+            // A new invitation: a chime (not for one answered here or one already chimed, and not while the games are
+            // muted: the Sound card's Muted switch). Those no longer listed are forgotten.
+            bool fresh = false;
+            for (const launcher::Invitation& invitation : room.invitations) {
+                if (std::find(room_answered_.begin(), room_answered_.end(), invitation.code) == room_answered_.end() &&
+                    std::find(room_chimed_.begin(), room_chimed_.end(), invitation.code) == room_chimed_.end()) {
+                    room_chimed_.push_back(invitation.code);
+                    fresh = true;
+                }
+            }
+            room_chimed_.erase(std::remove_if(room_chimed_.begin(), room_chimed_.end(),
+                                              [&](const std::string& code) {
+                                                  return std::none_of(room.invitations.begin(), room.invitations.end(),
+                                                                      [&](const auto& i) { return i.code == code; });
+                                              }),
+                               room_chimed_.end());
+            if (fresh && prefs_.get("audio", "muted") != "1") {
+                launcher::play_chime();
+            }
             // (the Online page's lobby list, with it: shown if that page's list is the one followed)
             room_lists_ = room.listed;
             if (room.listed && collection_ && collection_->lobby && lobby_url_ == collection_->lobby) {
@@ -4123,6 +4492,8 @@ void App::library_page(float width) {
 #endif
     find_card(width);
     ui::gap(24);
+    community_card(width, collection_->community_url, collection_->community_title, collection_->community_detail,
+                   collection_->community_button);
     ui::text("GAMES", Font::Semibold, ui::size::kDetail, p.secondary);
     ui::gap(10);
     Card games(width);
@@ -4271,6 +4642,7 @@ void App::library_page(float width) {
         }
     }
     tools_card(width);
+    global_display_card(width);
     language_card(width);
     files_card(width);
 }
@@ -5520,7 +5892,30 @@ void App::feature_list(float width, const std::vector<FeatureRow>& rows, const c
 namespace {
 
 // A gamepad's button or trigger as the page names it (SDL's own names are "a", "dpup", ...).
-std::string pad_label(recomp::PadInput input) {
+// A gamepad input as the player sees it. The four face buttons are kept by where they are (SDL's south, east, west,
+// north: "a", "b", "x", "y" in settings.ini), but their letters are not the same on every gamepad: a Nintendo one has
+// B at the bottom and A on the right, a PlayStation one shapes. Given the type of the player's gamepad they are named
+// as it prints them; with none known (no gamepad connected, or one SDL cannot tell), every name and the place.
+std::string pad_label(recomp::PadInput input, SDL_GamepadType type = SDL_GAMEPAD_TYPE_UNKNOWN) {
+    static const char* const kPlaces[] = {"bottom", "right", "left", "top"};  // (south, east, west, north)
+    if (input.button >= SDL_GAMEPAD_BUTTON_SOUTH && input.button <= SDL_GAMEPAD_BUTTON_NORTH && type != SDL_GAMEPAD_TYPE_UNKNOWN &&
+        type != SDL_GAMEPAD_TYPE_STANDARD) {
+        const char* name = nullptr;
+        switch (SDL_GetGamepadButtonLabelForType(type, static_cast<SDL_GamepadButton>(input.button))) {
+        case SDL_GAMEPAD_BUTTON_LABEL_A: name = "A"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_B: name = "B"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_X: name = "X"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_Y: name = "Y"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_CROSS: name = "Cross"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: name = "Circle"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: name = "Square"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: name = "Triangle"; break;
+        default: break;
+        }
+        if (name) {
+            return std::string(name) + " (" + kPlaces[input.button - SDL_GAMEPAD_BUTTON_SOUTH] + ")";
+        }
+    }
     static const struct {
         const char* name;
         const char* label;
@@ -5715,11 +6110,20 @@ void App::choose_pad_player(const std::string& identity, int player) {
 void App::controllers_page(float width) {
     const ui::Palette& p = ui::palette();
     const int players = shared_table().count > 0 ? shared_table().players : 0;
+#ifdef __ANDROID__
+    // (no keyboard to speak of)
+    layout::heading("Controllers",
+                    players > 0 ? "Gamepads show up here when connected; press buttons and move the sticks to check they work, and choose which "
+                                  "player each one is."
+                                : "Gamepads show up here when connected; press buttons and move the sticks to check they work.",
+                    width);
+#else
     layout::heading("Controllers",
                     players > 0 ? "The keyboard always works. Gamepads show up here when connected; press buttons and move the sticks to check they "
                                   "work, and choose which player each one is."
                                 : "The keyboard always works. Gamepads show up here when connected; press buttons and move the sticks to check they work.",
                     width);
+#endif
 
     int count = 0;
     SDL_JoystickID* pads = SDL_GetGamepads(&count);
@@ -5783,6 +6187,45 @@ void App::controllers_page(float width) {
                 test_back_since_ = 0;
             }
         });
+        // (Set up buttons: each direction and button pressed in turn, for a controller whose buttons do the wrong things)
+        inset_separator(width);
+        const bool setting_up = pad_setup_on_ && pad_setup_.id() == pads[i];
+        if (setting_up) {
+            pad_setup_shown_ = true;
+            const std::string asking = std::string(Tr("Press")) + ": " + Tr(recomp::kPadSteps[pad_setup_.step()].name);
+            const std::string detail = std::string(Tr("Step")) + " " + std::to_string(pad_setup_.step() + 1) + "/" + std::to_string(recomp::kPadStepCount) +
+                                       "  ·  " + Tr("Esc cancels, Space skips; or wait 10 seconds.");
+            row(width, asking.c_str(), detail.c_str(), 230.0f, 36.0f, [&] {
+                if (ui::button("Skip", Kind::Primary, 110.0f)) {
+                    pad_setup_.Skip();
+                    pad_setup_since_ = SDL_GetTicks();
+                    if (pad_setup_.done()) {
+                        end_pad_setup(true);
+                    }
+                }
+                ImGui::SameLine(0.0f, px(10));
+                if (ui::button("Cancel", Kind::Secondary, 110.0f)) {
+                    end_pad_setup(false);
+                }
+            });
+        } else {
+            const bool saved = has_saved_pad_mapping(pads[i]);
+            const std::string note = pad_setup_note_pad_ == pads[i] && !pad_setup_note_.empty() ? Tr(pad_setup_note_) : "";
+            row(width, "Set up buttons",
+                note.empty() ? "Press each direction and button of this controller in turn, if its buttons do the wrong things."
+                             : note.c_str(),
+                saved ? 330.0f : 150.0f, 36.0f, [&] {
+                    if (saved) {
+                        if (ui::button("Reset to default", Kind::Secondary, 170.0f)) {
+                            reset_pad_setup(pads[i]);
+                        }
+                        ImGui::SameLine(0.0f, px(10));
+                    }
+                    if (ui::button("Set up", Kind::Secondary, 150.0f)) {
+                        begin_pad_setup(pads[i]);
+                    }
+                });
+        }
         ImGui::PopID();
     }
     card.end();
@@ -5811,9 +6254,8 @@ void App::controllers_page(float width) {
             std::string pressed;
             for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
                 if (SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(b))) {
-                    const char* label = SDL_GetGamepadStringForButton(static_cast<SDL_GamepadButton>(b));
                     pressed += pressed.empty() ? "" : "  ";
-                    pressed += label ? label : "?";
+                    pressed += Tr(pad_label({b, -1}, SDL_GetGamepadType(pad)));
                 }
             }
             // (a trigger is pressed where a game counts it pressed: past halfway, as bindings.h's kTriggerPressed)
@@ -5839,6 +6281,10 @@ void App::controllers_page(float width) {
             ui::request_frames(2);  // keep the readings live
         }
     }
+    // (the face buttons below are named as the gamepad of the player shown prints them: theirs, or the first one
+    // connected when they have none)
+    const int bind_pad = bind_player_ >= 0 && bind_player_ < players && whose[bind_player_] >= 0 ? whose[bind_player_] : 0;
+    const SDL_GamepadType bind_type = bind_pad < count ? SDL_GetGamepadTypeForID(pads[bind_pad]) : SDL_GAMEPAD_TYPE_UNKNOWN;
     SDL_free(pads);
 
     // Which of a gamepad's buttons open the in-game menu (menu_buttons.h), in every game: Start and Select together
@@ -5972,32 +6418,43 @@ void App::controllers_page(float width) {
             }
             ui::gap(10);
             constexpr float kChip = 170.0f, kChipGap = 10.0f;
+#ifdef __ANDROID__
+            constexpr bool kKeys = false;  // (a phone has no keyboard to give keys: only the gamepad's buttons are chosen here)
+#else
+            constexpr bool kKeys = true;
+#endif
+            constexpr float kChips = kKeys ? kChip * 2 + kChipGap : kChip;
             Card buttons(width);
             const std::string whose = "Player " + std::to_string(bind_player_ + 1);
-            const std::string what = TrFormat("The keyboard and player {}'s gamepad (Connected, above). Click a button here, then press the key or "
+            const std::string what = !kKeys ? TrFormat("Player {}'s gamepad (Connected, above). Click a button here, then press the button for it.",
+                                                       {std::to_string(bind_player_ + 1)})
+                                     : TrFormat("The keyboard and player {}'s gamepad (Connected, above). Click a button here, then press the key or "
                                               "the gamepad button for it.",
                                               {std::to_string(bind_player_ + 1)});
             row(width, table.players < 2 ? "Buttons" : whose.c_str(),
-                table.players < 2 ? "The keyboard and the gamepad. Click a button here, then press the key or the gamepad button for it."
+                table.players < 2 ? (kKeys ? "The keyboard and the gamepad. Click a button here, then press the key or the gamepad button for it."
+                                          : "Your gamepad. Click a button here, then press the button for it.")
                                   : what.c_str(),
-                kChip * 2 + kChipGap, 18.0f, [&] {
+                kChips, 18.0f, [&] {
                     ImVec2 at = ImGui::GetCursorScreenPos();
-                    ui::text("Keyboard", Font::Semibold, ui::size::kDetail, p.secondary);
-                    ImGui::SetCursorScreenPos(at + ImVec2(px(kChip + kChipGap), 0));
+                    if (kKeys) {
+                        ui::text("Keyboard", Font::Semibold, ui::size::kDetail, p.secondary);
+                    }
+                    ImGui::SetCursorScreenPos(at + ImVec2(kKeys ? px(kChip + kChipGap) : 0.0f, 0));
                     ui::text("Gamepad", Font::Semibold, ui::size::kDetail, p.secondary);
                 });
             for (int action = 0; action < table.count; action++) {
                 inset_separator(width);
                 ImGui::PushID(action);
-                row(width, table.actions[action].title, "", kChip * 2 + kChipGap, 34.0f, [&] {
+                row(width, table.actions[action].title, "", kChips, 34.0f, [&] {
                     ImVec2 at = ImGui::GetCursorScreenPos();
-                    for (int gamepad = 0; gamepad < 2; gamepad++) {
+                    for (int gamepad = kKeys ? 0 : 1; gamepad < 2; gamepad++) {
                         bool waiting = capture_action_ == action && capture_gamepad_ == (gamepad != 0);
                         std::string label = waiting ? (gamepad ? "Press a button..." : "Press a key...")
-                                            : gamepad ? pad_label(layout_shown.pad[bind_player_][action])
+                                            : gamepad ? pad_label(layout_shown.pad[bind_player_][action], bind_type)
                                                       : key_label(layout_shown.key[bind_player_][action]);
                         ImRect rect;
-                        ImGui::SetCursorScreenPos(at + ImVec2(gamepad ? px(kChip + kChipGap) : 0.0f, 0));
+                        ImGui::SetCursorScreenPos(at + ImVec2(gamepad && kKeys ? px(kChip + kChipGap) : 0.0f, 0));
                         if (ui::key_chip(gamepad ? "##pad" : "##key", label.c_str(), waiting, kChip, rect)) {
                             capture_action_ = action;
                             capture_gamepad_ = gamepad != 0;
@@ -6008,8 +6465,10 @@ void App::controllers_page(float width) {
             }
             buttons.end();
             ui::gap(8);
-            ui::text("While a button waits: Esc leaves it as it was, Backspace leaves it with nothing. Giving a key or a button that is in use "
-                     "swaps the two. A gamepad's left stick always works as the directions.",
+            ui::text(kKeys ? "While a button waits: Esc leaves it as it was, Backspace leaves it with nothing. Giving a key or a button that is in use "
+                             "swaps the two. A gamepad's left stick always works as the directions."
+                           : "While a button waits: Back on the phone leaves it as it was. Giving a button that is in use swaps the two. A gamepad's "
+                             "left stick always works as the directions.",
                      Font::Regular, ui::size::kDetail, p.secondary, width);
             ui::gap(24);
             if (capture_action_ >= 0) {
@@ -6044,6 +6503,17 @@ int App::tab_count() const {
 }
 
 // Along the top: the launcher's name, the tabs (LB and RB between them, a game's page being the Library tab's)
+SDL_Texture* App::icon_texture() {
+    if (!icon_tried_) {
+        icon_tried_ = true;
+        if (SDL_Surface* surface = recomp::sdl::LoadIcon(about_.icon_png, about_.icon_png_size)) {
+            icon_ = SDL_CreateTextureFromSurface(SDL_GetRenderer(window_), surface);
+            SDL_DestroySurface(surface);
+        }
+    }
+    return icon_;
+}
+
 void App::top_bar(float width) {
     const ui::Palette& p = ui::palette();
     ImVec2 origin = ImGui::GetMainViewport()->Pos;
@@ -6053,11 +6523,22 @@ void App::top_bar(float width) {
     list->AddRectFilled(origin + ImVec2(0, height - std::max(1.0f, px(1))), origin + ImVec2(width, height), p.separator);
     // (a narrow window, a phone's: the tabs alone)
     const bool named = width >= px(760);
-    ImGui::SetCursorScreenPos(origin + ImVec2(px(22), px(13)));
+    // (the port's icon, then its name)
+    float left = px(22);
+    if (SDL_Texture* icon = named ? icon_texture() : nullptr) {
+        const float side = px(40);
+        float tw = 1, th = 1;
+        SDL_GetTextureSize(icon, &tw, &th);
+        const float w = tw >= th ? side : side * tw / th, h = th >= tw ? side : side * th / tw;  // (its own shape kept)
+        const ImVec2 at = origin + ImVec2(px(18) + (side - w) / 2, (height - h) / 2);
+        list->AddImage(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(icon))), at, at + ImVec2(w, h));
+        left = px(18) + side + px(12);
+    }
+    ImGui::SetCursorScreenPos(origin + ImVec2(left, px(13)));
     if (named) {
         ui::text(LAUNCHER_GAME_NAME, Font::Semibold, 16.0f, p.text);
     }
-    ImGui::SetCursorScreenPos(origin + ImVec2(px(22), px(34)));
+    ImGui::SetCursorScreenPos(origin + ImVec2(left, px(34)));
     int titled_count = 0;
     for (size_t which = 0; which < slots_.size(); which++) {
         titled_count += collection_ && slots_[which]->has_program() && shown(which) ? 1 : 0;
@@ -6071,7 +6552,7 @@ void App::top_bar(float width) {
         ui::text(under.c_str(), Font::Regular, ui::size::kSmall, p.secondary);
     }
     const char* own[] = {"Game", about_.features_name, "Controllers", "Library", "", "Multi game", "Online", "", ""};
-    float x = origin.x + (named ? std::max(px(220), ui::text_size(LAUNCHER_GAME_NAME, Font::Semibold, 16.0f).x + px(56)) : px(8));
+    float x = origin.x + (named ? std::max(left + px(198), left + ui::text_size(LAUNCHER_GAME_NAME, Font::Semibold, 16.0f).x + px(34)) : px(8));
     // (a chip naming the shoulder button, where a gamepad is in use)
     const bool pad = ui::gamepad_in_use();
     const auto chip = [&](const char* label) {
@@ -6145,7 +6626,7 @@ void App::open_details(size_t which) {
     }
 }
 
-// A game's picture for its tile: picture.png in its folder (the game leaves its last screen there), else its newest
+// A game's picture for its tile: picture.png in its saves folder (or its folder) (the game leaves its last screen there), else its newest
 // screenshot; none: the tile draws its name. Looked for again every few seconds, and loaded again when it changed.
 SDL_Texture* App::tile_picture(size_t which, int& w, int& h) {
     Slot& one = *slots_[which];
@@ -6167,13 +6648,22 @@ SDL_Texture* App::tile_picture(size_t which, int& w, int& h) {
             }
         };
         std::error_code error;
-        if (std::filesystem::exists(one.folder / "picture.png", error)) {
-            consider(one.folder / "picture.png");
-        } else {
-            for (std::filesystem::directory_iterator it(one.folder / "screenshots", error), end; !error && it != end; it.increment(error)) {
-                if (it->path().extension() == ".png") {
-                    consider(it->path());
+        // (where the game keeps them: the saves folder the launcher gives it, --saves; the game's folder itself too,
+        // for a port that writes them there)
+        for (const std::filesystem::path& in : {one.folder / "saves", one.folder}) {
+            if (std::filesystem::exists(in / "picture.png", error)) {
+                consider(in / "picture.png");
+                break;
+            }
+        }
+        if (best.empty()) {
+            for (const std::filesystem::path& in : {one.folder / "saves" / "screenshots", one.folder / "screenshots"}) {
+                for (std::filesystem::directory_iterator it(in, error), end; !error && it != end; it.increment(error)) {
+                    if (it->path().extension() == ".png") {
+                        consider(it->path());
+                    }
                 }
+                error.clear();
             }
         }
         if (best != picture.path || best_time != picture.time) {
@@ -6245,7 +6735,7 @@ void App::library_grid(float width) {
         }
         if (!titled().empty()) {
             const bool only = installed_only();
-            if (pill("##mine", Tr("Only mine"), only)) {
+            if (pill("##mine", Tr("Only installed games"), only)) {
                 prefs_.set("games", "installed_only", only ? "0" : "1");
                 forget_filters();
                 prefs_.save();
@@ -6470,6 +6960,13 @@ void App::library_pane(size_t which, float width, float height) {
     ui::gap(16);
     if (ui::button("ROM set, board and more", Kind::Secondary, inner / ui::scale())) {
         open_details(which);
+    }
+    // (where the players talk, Collection::community_url)
+    if (collection_ && collection_->community_url) {
+        ui::gap(10);
+        if (ui::button(collection_->community_button ? collection_->community_button : "Join us", Kind::Secondary, inner / ui::scale())) {
+            SDL_OpenURL(collection_->community_url);
+        }
     }
     if (!one.play_error.empty() || (!one.game.running() && one.game.exit_code() != 0)) {
         ui::gap(12);

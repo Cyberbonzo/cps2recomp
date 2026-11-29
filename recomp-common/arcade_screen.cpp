@@ -434,20 +434,28 @@ bool ArcadeScreen::OnArcade(SDL_Window *window) const {
     return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) && (SDL_GetWindowFullscreenMode(window) || SwitchresActive());
 }
 
-bool ArcadeScreen::Paced(SDL_Window *window, const ArcadeChoices &choices, bool online) {
+bool ArcadeScreen::Paced(SDL_Window *window, const ArcadeChoices &choices, bool online, bool vsync) {
     const bool synced = OnArcade(window) && !choices.boardPace && !online;
-    // (the screen's refreshes followed while synced, for the frame delay: started again when the window's size, so its
-    // mode, changes)
+    // (or on the board's clock with VSync on, full screen: the frame delay on the board's clock. Not in a window, whose
+    // picture the system's compositor puts up at a time of its own before the refresh, which the refreshes don't say)
+    m_boardClock = !synced && vsync && window && (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN);
+    // (the screen's refreshes followed while either, for its frame delay: started again when the window's size, so its
+    // mode, or its screen changes)
+    const bool clock = synced || m_boardClock;
     int w = 0, h = 0;
+    SDL_DisplayID display = 0;
     if (window) {
         SDL_GetWindowSizeInPixels(window, &w, &h);
+        display = SDL_GetDisplayForWindow(window);
     }
-    if (synced && (!m_clockOn || w != m_clockWidth || h != m_clockHeight)) {
+    if (clock && (!m_clockOn || w != m_clockWidth || h != m_clockHeight || display != m_clockDisplay)) {
         m_clock.Start(window);
         m_clockOn = true;
         m_clockWidth = w;
         m_clockHeight = h;
-    } else if (!synced && m_clockOn) {
+        m_clockDisplay = display;
+        m_boardDelay.Reset();
+    } else if (!clock && m_clockOn) {
         m_clock.Stop();
         m_clockOn = false;
     }
@@ -455,7 +463,58 @@ bool ArcadeScreen::Paced(SDL_Window *window, const ArcadeChoices &choices, bool 
         m_syncLast = m_syncSince = 0;
         m_aimed = 0;
     }
+    if (!m_boardClock) {
+        m_boardDelay.Reset();
+        m_boardSince = 0;
+    }
     return synced;
+}
+
+uint64_t ArcadeScreen::BoardStart(uint64_t due, uint64_t now) {
+    static const bool off = [] {
+        const char *e = SDL_getenv("RECOMP_FRAME_DELAY");
+        return e && !SDL_strcmp(e, "0");
+    }();
+    uint64_t refresh = 0;
+    double period = 0;
+    if (!m_boardClock || off || !m_clock.Next(now, refresh, period)) {
+        m_boardDelay.Reset();
+        return due;
+    }
+    const uint64_t start = m_boardDelay.Start(due, now, refresh, period, 1e9 / m_board.rate);
+    m_boardDelaySum += static_cast<double>(start - std::max(due, now));
+    return start;
+}
+
+uint64_t ArcadeScreen::Handed() {
+    if (!m_boardClock) {
+        return 0;
+    }
+    const uint64_t at = SDL_GetTicksNS();
+    uint64_t refresh = 0;
+    double period = 0;
+    if (!m_clock.Next(at, refresh, period)) {
+        refresh = 0;
+        period = 0;
+    }
+    const uint64_t up = m_boardDelay.Handed(at, refresh, period);
+    // (the screen's refresh and the frame delay, in the log every ten seconds or so)
+    if (!m_boardSince) {
+        m_boardSince = at;
+        m_boardFrames = 0;
+        m_boardDelaySum = 0;
+        m_boardDelay.TakeMissed();
+    } else if (++m_boardFrames == 600) {
+        fprintf(stderr,
+                "vsync: the screen at %.3f Hz%s, %.3f frames a second (the board's: %.3f), frame delay %.1f ms (work %.1f ms, margin %.1f ms), %d refreshes missed\n",
+                period > 0 ? 1e9 / period : 0.0, period > 0 ? "" : " (its refreshes not followed: no frame delay)",
+                m_boardFrames * 1e9 / static_cast<double>(at - m_boardSince), m_board.rate, m_boardDelaySum / m_boardFrames / 1e6,
+                m_boardDelay.Work() / 1e6, m_boardDelay.Margin() / 1e6, m_boardDelay.TakeMissed());
+        m_boardSince = at;
+        m_boardFrames = 0;
+        m_boardDelaySum = 0;
+    }
+    return up;
 }
 
 void ArcadeScreen::WorkDone() {
@@ -548,8 +607,9 @@ void ArcadeScreen::BoardPace(bool arcade) {
 }
 
 void ArcadeScreen::Menu() {
-    m_syncLast = m_syncSince = m_paceSince = 0;
+    m_syncLast = m_syncSince = m_paceSince = m_boardSince = 0;
     m_aimed = 0;
+    m_boardDelay.Reset();
 }
 
 void ArcadeScreen::Close() {

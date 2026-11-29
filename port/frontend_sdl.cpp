@@ -4,6 +4,8 @@
 // The window: SDL3 picture, sound and controls around Port::RunFrame().
 #include "game_info.h"
 
+#include "../assets/icon/icon_png.h"
+#include "../recomp-common/icon.h"
 #include "../recomp-common/arcade_screen.h"
 #include "../recomp-common/crt_picture.h"
 #include "bindings.h"
@@ -207,6 +209,7 @@ int RunWindowed(Port &port) {
         const std::string mine = port.PlayerFolder();
         recomp::AddGamepadMappings({base ? std::filesystem::u8path(base) : std::filesystem::path(), LauncherFolder(),
                                     mine.empty() ? std::filesystem::path() : std::filesystem::u8path(mine)});
+        recomp::MapUnknownJoysticks(); // (and any still unknown: an arcade stick in DirectInput mode)
     }
     // (the window: so many times the board's 224 lines, --scale's or the Display page's)
     const int scale = port.opt.scale > 0 ? port.opt.scale : WindowSize();
@@ -261,6 +264,7 @@ int RunWindowed(Port &port) {
                                   (opengl ? SDL_WINDOW_OPENGL : 0) | (getenv("CPS2RECOMP_HIDDEN_WINDOW") ? SDL_WINDOW_HIDDEN : 0)); // (hidden: for tests)
         SDL_Window *made = SDL_CreateWindowWithProperties(properties);
         SDL_DestroyProperties(properties);
+        recomp::sdl::SetWindowIcon(made, kIconPng, kIconPngSize); // (assets/icon: the task bar's, a Linux desktop's)
 #ifndef __ANDROID__
         if (made) {
             Arcade().SetFullscreen(made, ArcadeChosen(), fullscreen);
@@ -629,6 +633,30 @@ int RunWindowed(Port &port) {
             if ((ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
                 port.LagPressed(ev.common.timestamp); // (the input lag readout: Port::Lag)
             }
+            // Hotkeys (recomp-common/hotkey.h): while the menu asks for one (H or Y on an option's row), the key or button
+            // pressed is the answer, any but those that play the game; in the game (not online: the match decides its
+            // options), a hotkey steps its option and says what it is now
+            if (port.menu.HotkeyListen(ev, [&](recomp::Hotkey hotkey) -> std::string {
+                    if (hotkey.key != SDL_SCANCODE_UNKNOWN && KeyBound(hotkey.key)) {
+                        return "That key plays the game.";
+                    }
+                    if (hotkey.button != SDL_GAMEPAD_BUTTON_INVALID && ButtonBound(hotkey.button)) {
+                        return "That button plays the game.";
+                    }
+                    return "";
+                })) {
+                menuDirty = true;
+                continue;
+            }
+            if (!port.net && !port.menu.IsOpen()) {
+                if (std::string said = port.menu.HotkeyPress(ev); !said.empty()) {
+                    for (char &c : said) { // (in capitals, as the rest said at the bottom)
+                        c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+                    }
+                    port.Said(said.c_str());
+                    continue;
+                }
+            }
             // The mouse in the menu: over a row chooses it, a click confirms, the right button goes back, the wheel
             // goes up and down (a touch is the touch controls': touch.h)
             if (Menu::Action action; port.menu.Mouse(ev, window, menuPlace, action)) {
@@ -750,9 +778,17 @@ int RunWindowed(Port &port) {
                 }
                 if (ev.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK && stickWaiting) {
                     stickWaiting = false;
-                    if (!port.menu.IsOpen()) {
+                    // (a tap opens the menu only where the player's choice has the stick's click open it)
+                    if (!port.menu.IsOpen() && recomp::sdl::MenuButton(SDL_GAMEPAD_BUTTON_LEFT_STICK)) {
                         toggleMenu();
                     }
+                }
+                break;
+            case SDL_EVENT_JOYSTICK_ADDED:
+                // (one SDL has no mapping for, given a generic one: a gamepad from now on)
+                if (recomp::MapUnknownJoystick(ev.jdevice.which)) {
+                    controllers.Added(ev.jdevice.which);
+                    padsGivenFor = -1;
                 }
                 break;
             case SDL_EVENT_GAMEPAD_ADDED:
@@ -999,7 +1035,10 @@ int RunWindowed(Port &port) {
         // (Sync to the screen, in full screen at an arcade mode (the one the window was given, or the desktop in the mode
         // Switchres made) and not online: each frame waits for the screen's refresh, and the frame delay: ArcadeScreen)
         const bool arcadeMode = Arcade().OnArcade(window);
-        const bool syncScreen = Arcade().Paced(window, ArcadeChosen(), port.net != nullptr);
+        // (or on the board's clock with VSync on, shown with SDL_GPU at the screen's refreshes, full screen: its frame
+        // delay, each frame's controls read as late before the refresh it goes up at as it can be, BoardStart below)
+        const bool syncScreen = Arcade().Paced(window, ArcadeChosen(), port.net != nullptr,
+                                               FeatureOn("display_vsync") && presenter.UsesGpu() && !presenter.Shaded());
         // (the Display page's VSync, as changed in the menu)
         presenter.SetVsync(FeatureOn("display_vsync") || syncScreen);
         if (port.quit) {
@@ -1258,7 +1297,10 @@ int RunWindowed(Port &port) {
                 presenter.Show(shown.data(), port.ShownWidth(), Video::kHeight, where, isZoomed ? &zoomed : nullptr);
             }
         }
-        port.LagShown(ran, SDL_GetTicksNS()); // (the input lag readout: Port::Lag)
+        // (the input lag readout, Port::Lag: to the refresh the picture goes up at, where the frame delay on the board's
+        // clock can be and the screen's refreshes are followed; else to its handing over)
+        const uint64_t up = Arcade().Handed();
+        port.LagShown(ran, up ? up : SDL_GetTicksNS());
 
         if (syncScreen && !port.opt.unthrottled && !FastForward()) {
             // (paced by the screen: the picture just shown waited for its refresh; the frame delay waits before the next)
@@ -1267,10 +1309,12 @@ int RunWindowed(Port &port) {
             Arcade().BoardPace(arcadeMode); // (in an arcade mode, the rate as measured goes in the log)
             nextFrame += static_cast<uint64_t>(kFrameNs);
             const uint64_t now = SDL_GetTicksNS();
-            if (nextFrame > now) {
-                SDL_DelayPrecise(nextFrame - now);
-            } else if (now - nextFrame > 100000000ull) {
+            if (now > nextFrame && now - nextFrame > 100000000ull) {
                 nextFrame = now; // (fell far behind: start counting again)
+            } else if (const uint64_t start = Arcade().BoardStart(nextFrame, now); start > now) {
+                // (the board's frame due at nextFrame; with VSync on, started later by the frame delay, but the frames
+                // still the board's: nextFrame, the board's clock, goes on as it was)
+                SDL_DelayPrecise(start - now);
             }
         }
     }
