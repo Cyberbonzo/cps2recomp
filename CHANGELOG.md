@@ -16,6 +16,17 @@
 - **Hide names, Hide win streak, Chat text and Online HUD opacity** are set on the launcher's Online page only: no longer
   in the in-game menus.
 - **The icon** is the two boards alone, no 2 on them (the collection has CPS-1 games as well).
+- **Online Ball battle, from playtesting.** The other player has the Ball battle's page (and the tag team battle's) in
+  the Online menu before the host starts it, so they can choose their own fighter first; before, it came only once the
+  mode ran. The host chooses Widescreen on the Ball battle page for both players, from that page, and both screens
+  take it on the same frame without the court starting again (it is only how much of the court is shown); before, it
+  stayed as the match began. The rules the host set (Tag team, its order, Cross Fever, its meter and Duo controls) show
+  on the online menu only where they are in use, not as a greyed "Off" nobody can change.
+- **Online Ball battle at 4:3: no fighter is missing.** In the Street Fighter II games (World Warrior, Champion
+  Edition, Hyper Fighting, and their variants) a fighter whose colours the game keeps in other sets than 1 and 2 was
+  taken for part of the panel and left out of the picture the 4:3 court is looked at through, so with the host at 4:3
+  one player's character was invisible on both screens. `tools/check_online.sh` now fails a Ball battle whose 4:3
+  picture is missing one (`WIDESCREEN=0:1`, `1:0`).
 - **Online chat**: a long line goes on to the next instead of off the picture (4:3 above all), lines can be twice as
   long (120 letters), T (typing a line) shows the last eight said again for whoever looked away between rounds, and
   **Chat text** (the Online menu, Normal or Small) makes the letters smaller.

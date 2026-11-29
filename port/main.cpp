@@ -14,6 +14,7 @@
 #include "../runtime/board.h"
 #include "../fight/alternative.h"
 #include "../fight/battle.h"
+#include "../fight/court.h"
 #include "../fight/tag.h"
 #include "../fight/guest_stages.h"
 #include "../fight/session.h"
@@ -97,7 +98,9 @@ namespace {
     }
     // What a row of a mode's page is online (false: not shown, as player 2 is a person and the session is the host's
     // to start): a player's own fighter (Pick: the side's, the other side's Fixed for them), how the court is looked at
-    // (Own), Widescreen as the match began (Fixed), or the host's to choose for both (Host; Netplay's Shared has them so)
+    // (Own), or the host's to choose for both (Host; Netplay's Shared has them so: the options, and Widescreen too, which
+    // is how much of the court both screens show and changes nothing the games play: the court's own width and the
+    // rewrites it runs are the same with it on or off)
     bool OnlineModeRow(const Feature &feature, Port::OnlineRow &kind) {
         const std::string name = feature.name;
         if ((feature.flags & kFeatureSession) || name == "court_opponent" || name == "court_level" || name == "team_opponent" ||
@@ -106,7 +109,6 @@ namespace {
         }
         kind = OwnRow(0, name) || OwnRow(1, name) ? Port::OnlineRow::Pick
                : name == "court_camera"           ? Port::OnlineRow::Own
-               : name == "widescreen"             ? Port::OnlineRow::Fixed
                                                   : Port::OnlineRow::Host;
         return true;
     }
@@ -3351,6 +3353,19 @@ void Port::Step(const uint16_t *players) {
                          ? Machine::Panel{TheGame().panel, TheGame().panelLayers}
                          : Machine::Panel{};
     machine->RunFrame();
+    // (for tests, CPS2RECOMP_COURT_LOG=1: where the Ball battle is looked at through a frame (Port::Framed: the 4:3 picture of a
+    // wider court), the picture it is made from, the one without the panel, must have the fighters in it: how many pixels it
+    // differs in from the game's own picture, but for the panel's pixels; tools/check_online.sh)
+    if (static const bool log = getenv("CPS2RECOMP_COURT_LOG") != nullptr; log && cps2recomp::court::Playing() && machine->Unpanelled() && frame % 6 == 0) {
+        const uint32_t *apart = machine->Unpanelled(), *whole = machine->Picture();
+        const uint8_t *panel = machine->PanelPixels();
+        int differ = 0;
+        const size_t size = static_cast<size_t>(ShownWidth()) * Video::kHeight;
+        for (size_t n = 0; n < size; n++) {
+            differ += !(panel && panel[n]) && ((apart[n] ^ whole[n]) & 0xFFFFFF) != 0;
+        }
+        fprintf(stderr, "court framed picture differs in %d pixels from the game's\n", differ);
+    }
     if (opt.musicTest) {
         MusicTest();
     }
@@ -4178,7 +4193,9 @@ void Port::OpenOnlineMenu() {
         const int side = net->Player(me, 0); // (the board's player this machine plays: the host's 1 unless swapped)
         const int teamSize = FindFeature("team_size") && FeatureValue("team_size") == 1 ? 3 : 2;
         for (const int mode : {1, 2, kOnlineTraining}) {
-            if (!OnlineModeHere(mode) || (!host && running != mode)) {
+            // (the other player has a mode's page before the host starts it too, to choose their own fighter first: their pick
+            // is an event like the host's, kept for the start; the training session's has nothing to choose before it)
+            if (!OnlineModeHere(mode) || (!host && running != mode && mode == kOnlineTraining)) {
                 continue;
             }
             const std::string page = OnlineModePage(mode);
@@ -4188,7 +4205,9 @@ void Port::OpenOnlineMenu() {
                                                      : "This mode for both players: its Start, its options for both, and your own "
                                                        "fighter.")
                                          : (training ? "The training session's options, as the host sets them, and Start over."
-                                                     : "This mode's options, as the host sets them, and your own fighter."),
+                                                     : running == mode
+                                                         ? "This mode's options, as the host sets them, and your own fighter."
+                                                         : "Your own fighter for this mode, and its options as the host sets them. The host starts it."),
                                     false});
             if (host) {
                 onlineActions.push_back(start(mode));
@@ -4232,8 +4251,6 @@ void Port::OpenOnlineMenu() {
                              : "The other player's fighter, as they choose it.");
                 } else if (kind == OnlineRow::Host && !host) {
                     row(feature, page, OnlineRow::Fixed, mode, {}, with(feature.description, "Online the host chooses this for both players."));
-                } else if (kind == OnlineRow::Fixed) {
-                    row(feature, page, kind, mode, {}, with(feature.description, "Online it stays as the match began (the host's)."));
                 } else {
                     row(feature, page, kind, mode);
                 }
@@ -4246,21 +4263,25 @@ void Port::OpenOnlineMenu() {
         if (const Feature *feature = FindFeature(key)) row(*feature, "Network stats", OnlineRow::Own, 0);
     }
     // (online_hud_opacity, online_hide_names, online_hide_streak, online_chat_size: the launcher's Online page alone)
+    // The rules the host selected before the match, shown only where they are in play: a rule that is off, or one that only
+    // matters inside another that is off, is nothing to see (and nothing either player can change here)
+    const bool tagOn = FindFeature(tag::kFeature) && FeatureSetting(tag::kFeature) != 0;
+    const bool crossFeverOn = FindFeature("cross_fever") && FeatureOn("cross_fever");
     for (const char *key : {tag::kFeature, tag::kTeamOrder, "cross_fever", "cross_fever_auto_gauge"}) {
-        if (const Feature *feature = FindFeature(key)) {
+        const std::string name = key;
+        const bool matters = name == tag::kFeature || name == tag::kTeamOrder ? tagOn : crossFeverOn;
+        if (const Feature *feature = FindFeature(key); feature && matters) {
             row(*feature, Menu::kOnlinePage, OnlineRow::Fixed, 0, {}, "The host selects this rule before the match.");
         }
     }
-    if (FindFeature("cross_fever")) {
+    if (crossFeverOn) {
         const char *duo = "Duo: point controls both fighters";
-        if (FeatureOn("cross_fever")) {
-            switch (tag::Chosen()) {
-            case tag::kCoop: duo = "Duo: independent on the co-op team"; break;
-            case tag::kVersus: duo = "Duo: independent on both teams"; break;
-            case tag::kTwoVsOne: duo = "Duo: independent left / shared right"; break;
-            case tag::kOneVsTwo: duo = "Duo: shared left / independent right"; break;
-            default: break;
-            }
+        switch (tag::Chosen()) {
+        case tag::kCoop: duo = "Duo: independent on the co-op team"; break;
+        case tag::kVersus: duo = "Duo: independent on both teams"; break;
+        case tag::kTwoVsOne: duo = "Duo: independent left / shared right"; break;
+        case tag::kOneVsTwo: duo = "Duo: shared left / independent right"; break;
+        default: break;
         }
         onlineRows.push_back({"", OnlineRow::Fixed, 0});
         online.features.push_back({Menu::kOnlinePage, "Duo controls", "The host selects this rule before the match.", {duo}});
@@ -4290,7 +4311,8 @@ void Port::OpenOnlineMenu() {
             return;
         case OnlineRow::Fixed: return;
         }
-        if (r.mode != 0 && r.mode == running) onlineChanged = true; // (the mode starts again when the menu closes)
+        // (the mode starts again when the menu closes; not for Widescreen, which only changes how much of the court is shown)
+        if (r.mode != 0 && r.mode == running && r.feature != "widescreen") onlineChanged = true;
     };
     online.leave = net->Hosting() && hostedFromMenu ? "Leave the match (play alone)" : "Leave the match";
     online.leaveDescription = net->Hosting() && hostedFromMenu ? "Ends the match for both: your own game comes back, still hosted."
