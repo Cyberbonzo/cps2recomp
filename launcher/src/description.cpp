@@ -58,6 +58,9 @@ struct GameInfo {
     // The game it is a mod of (game.cfg's mod_of: that game's id; "": none). The launcher lists it under that game's
     // row, which opens and closes (launcher::CollectionGame::mod_of)
     const char* mod_of;
+    // The kind of game, for the Library's Genre filter (game.cfg's genre: Fighting, Beat-'em-up, Shoot-'em-up, Puzzle,
+    // Action; launcher::CollectionGame::genre)
+    const char* genre;
 };
 #ifdef LAUNCHER_COLLECTION
 const GameInfo* game_of_set(const char* set);
@@ -560,7 +563,11 @@ const launcher::Collection& launcher::describe_collection() {
         for (const GameInfo& game : kGames) {
             c.games.push_back({game.id, game.name, game.id, "", describe_game(game), *game.series ? game.series : nullptr, nullptr, nullptr,
                                nullptr, *game.mod_of ? game.mod_of : nullptr});
+            c.games.back().genre = *game.genre ? game.genre : nullptr;
         }
+        // (the Library's links, above its filters: the community's and the source's)
+        c.repo_url = "https://github.com/tmcleroy/cps2recomp";
+        c.repo_title = "Source on GitHub";
         c.bindings = shared_table().table;
         // The Multi game page: the fighting games' endless battle (fight/battle.h), each game's every stage once and
         // then the next game's (--multi endless:shuffle:SECONDS or endless:scroll:SPEED)

@@ -141,7 +141,11 @@ void Menu::PageRows(const std::string &name, bool tabbed) {
             }
         }
     };
-    if (!tabbed) {
+    // (in a tab, a page under this one comes after its commands when it has some, as Training's Dummy after Start and
+    // Start over; else after its options, as Display's Arcade monitor)
+    const bool commands = std::any_of(m_config.commands.begin(), m_config.commands.end(),
+                                      [&name](const MenuCommand &command) { return command.category == name; });
+    if (!tabbed || commands) {
         pages();
     }
     for (size_t i = 0; i < m_config.features.size(); i++) {
@@ -152,8 +156,8 @@ void Menu::PageRows(const std::string &name, bool tabbed) {
             }
         }
     }
-    if (tabbed) {
-        pages(); // (in a tab, after the page's own options)
+    if (tabbed && !commands) {
+        pages();
     }
 }
 
@@ -296,6 +300,7 @@ std::string Menu::Step(size_t feature, int direction) {
 void Menu::Open() {
     m_note.clear();
     m_listen = -1;
+    m_slotEdit = false;
     m_confirm = false; // (asked again each time: never left open across a close)
     Fill(); // (on the page, and the row, it was closed on)
     m_open = true;
@@ -1009,6 +1014,15 @@ Menu::Chosen Menu::ButtonsTabbed(unsigned pressed) {
     m_note.clear();
     const int armed = m_armed;
     m_armed = -1;
+    // (the command row's Slot taken up, its Confirm: Left and Right go through the slots, any other button puts it down)
+    if (m_slotEdit) {
+        if (pressed & (kMenuLeft | kMenuRight)) {
+            SetSlot(m_slot + ((pressed & kMenuRight) ? 1 : -1));
+        } else {
+            m_slotEdit = false;
+        }
+        return {};
+    }
     if (m_confirm && (pressed & (kMenuBack | kMenuLeft))) {
         EndConfirm();
         return {};
@@ -1049,7 +1063,7 @@ Menu::Chosen Menu::ButtonsTabbed(unsigned pressed) {
             case kRowResume: m_open = false; break;
             case kRowSave: return {Chosen::Save, 0};
             case kRowLoad: return {Chosen::Load, 0};
-            case kRowSlot: SetSlot(m_slot + 1); break;
+            case kRowSlot: m_slotEdit = true; break; // (Left and Right then change it: a slot either way)
             case kRowMute: m_config.setMuted(!m_config.muted()); break;
             case kRowSpeed: m_speed = (m_speed + 1) % static_cast<int>(m_config.speeds.size()); break;
             case kRowAction: return {Chosen::Action, m_first[item.index].id};
@@ -1173,6 +1187,11 @@ Menu::Chosen Menu::MouseTabbed(MenuMouse what, float x, float y) {
         }
         m_zone = kZoneBar;
         m_barAt = over->index;
+        // (the slot: a click on its left half the slot before, on its right half the next)
+        if (click && m_bar[static_cast<size_t>(over->index)].kind == kRowSlot) {
+            SetSlot(m_slot + (x < over->x + over->w / 2 ? -1 : 1));
+            return {};
+        }
         return click ? ButtonsTabbed(kMenuConfirm) : Chosen{};
     case kHitTab:
         if (click) {
@@ -1514,6 +1533,9 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
             if (armed) {
                 fill = look.dangerFill;
                 ink = {255, 255, 255, 255};
+            } else if (focused && m_slotEdit && item.kind == kRowSlot) {
+                fill = look.accent; // (taken up: Left and Right change it)
+                ink = look.onAccent;
             } else if (focused && crt) {
                 fill = look.accent;
                 ink = look.onAccent;
@@ -1591,10 +1613,13 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                                    (changes ? type.Width(badge.back(), look.small) + 16 * u : 0) + 2 * tabPad);
                 all += tabWidth.back();
             }
-            // (the strip slid along, when the tabs are wider than it, so that the one shown is in it)
-            const float stripLeft = px + 12 * u, stripWidth = pw - 24 * u;
+            // (the strip slid along, when the tabs are wider than it, so that the one shown is in it; then only the tabs
+            // wholly in it drawn, never one cut by the card's edge, and an arrow at an end with more beyond it)
+            const bool overflow = all > pw - 24 * u;
+            const float arrowRoom = overflow ? 22 * u : 0;
+            const float stripLeft = px + 12 * u + arrowRoom, stripWidth = pw - 24 * u - 2 * arrowRoom;
             float shift = 0;
-            if (all > stripWidth) {
+            if (overflow) {
                 float before = 0;
                 for (int i = 0; i < m_tab; i++) {
                     before += tabWidth[static_cast<size_t>(i)];
@@ -1602,10 +1627,14 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                 shift = std::clamp(before + tabWidth[static_cast<size_t>(m_tab)] / 2 - stripWidth / 2, 0.0f, all - stripWidth);
             }
             float tx = stripLeft - shift;
+            bool hiddenLeft = false, hiddenRight = false;
             for (size_t i = 0; i < m_tabsShown.size(); i++) {
                 const bool shown = static_cast<int>(i) == m_tab;
                 const bool focused = shown && m_zone == kZoneTabs;
-                if (tx + tabWidth[i] > stripLeft && tx < stripLeft + stripWidth) {
+                const bool whole = tx >= stripLeft - 0.5f && tx + tabWidth[i] <= stripLeft + stripWidth + 0.5f;
+                hiddenLeft = hiddenLeft || (!whole && tx < stripLeft);
+                hiddenRight = hiddenRight || (!whole && tx >= stripLeft);
+                if (whole) {
                     if (focused) {
                         FillRound(canvas, tx + 2 * u, tabsY + 6 * u, tabWidth[i] - 4 * u, h - 12 * u, 8 * u, look.focusFill);
                         Ring(canvas, tx + 2 * u, tabsY + 6 * u, tabWidth[i] - 4 * u, h - 12 * u, std::max(1.0f, std::round(2 * u)), look.accent);
@@ -1625,6 +1654,14 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                 }
                 tx += tabWidth[i];
             }
+            if (hiddenLeft) {
+                type.Draw(px + 14 * u, middle(tabsY, h, look.dot), look.dot, look.accent, "<");
+                m_hits.push_back({kHitTabPrev, 0, px + 6 * u, tabsY, arrowRoom + 6 * u, h});
+            }
+            if (hiddenRight) {
+                type.Draw(px + pw - 14 * u - type.Width(">", look.dot), middle(tabsY, h, look.dot), look.dot, look.accent, ">");
+                m_hits.push_back({kHitTabNext, 0, px + pw - 12 * u - arrowRoom, tabsY, arrowRoom + 6 * u, h});
+            }
             canvas.Fill(px, tabsY + h - 1, pw, std::max(1.0f, std::round(u)), look.line);
         }
     }
@@ -1642,7 +1679,11 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
         // (the command row's item: what it does)
         const BarItem &item = m_bar[static_cast<size_t>(std::clamp(m_barAt, 0, static_cast<int>(m_bar.size()) - 1))];
         Describe({item.kind, item.index, ""}, title, value, valueKind, description);
-        if (item.kind == kRowBack) {
+        if (item.kind == kRowSlot) {
+            description = m_slotEdit ? Tr("Left/Right: the slot before or the next. Any other button: done.")
+                                     : i18n::TrFormat("The slot Save state and Load state use. {}, then Left/Right: another.",
+                                                      {Tr(m_config.confirmName)});
+        } else if (item.kind == kRowBack) {
             description = m_page.empty() ? Tr("Back to the game.")
                                          : i18n::TrFormat("To the {} page (Left does the same).",
                                                           {Tr(InTab(Parent(m_page)) || Parent(m_page).empty()

@@ -95,7 +95,7 @@ network (`--hash-no-picture --hash-no-sound`): the hashes must be the match's. I
 `BALL=FRAME[:SEED]` plays the Ball battle instead, started by the host at that frame as its match menu's Start does
 (at once, nobody saying Ready); five seconds in, the joining side opens its menu, changes its fighter on the Ball battle
 page and closes it, and the court starts again for both: both must play the court, start it again on the same frame
-and stay the same (the replay is not tried, as the mode begins by an online event). `TRAINING=FRAME:RESTART` does the
+and stay the same (the replay is not tried, as the mode begins by an online event). `WIDESCREEN=0:1` (or `1:0`) gives the host and the joining side their own Widescreen (the match takes the host's) and fails a 4:3 court whose frame is missing a fighter; `WIDE_SET=FRAME:V` has the host change Widescreen from its page, `PICK_FIRST=1` has the joining side choose its fighter before the host starts. `TRAINING=FRAME:RESTART` does the
 same for a training session: the host's training options on both sides, one of them changed by the host halfway, the
 joining side's menu pausing both, and a start over, each on the same frame on both.
 

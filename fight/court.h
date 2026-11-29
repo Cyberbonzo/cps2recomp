@@ -132,6 +132,9 @@ void BeforeFrame(Machine &machine, uint16_t &one, uint16_t &two);
 void Frame(Machine &machine, std::vector<HudLine> &lines, std::vector<HudBox> &boxes, int cameraX, int cameraY, int left, int right);
 int Over();
 void Again();
+// The Ball battle's own Widescreen (court_wide) in place of the game's while it lasts (true: each frame of it), the game's
+// own put back when it ends (false; End does that too)
+void Widescreen(bool inCourt);
 void End();
 void State(Archive &ar);
 // The game's objects not drawn while a court game is played (Description::hidden), for the battle

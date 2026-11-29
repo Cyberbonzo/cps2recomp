@@ -97,7 +97,11 @@ knock-out), holds the camera in the middle of the stage, and calls the court bef
   menu is drawn over the whole picture in that frame. Each frame's pixel is the picture's nearest (tables of columns and
   rows made once a frame): a blend of four was too slow on a Steam Machine. A court of 512 columns (a guest stage's, Tower
   of Arrogance) is the widescreen picture itself and needs no frame. Screenshots (`--shot-every`) are the whole picture;
-  `--present-every` is the frame. and `Game::zoomWanted` (the court asks for the zoom by distance while it runs, unless its page says Whole
+  `--present-every` is the frame. The frame is made of the picture without the panel (`Machine::Unpanelled`, by the game's
+  `panel` test), so a test that takes a fighter's colour set for the panel loses that fighter at 4:3 (the Street Fighter II
+  games' fighters had sets other than 1 and 2): with `CPS2RECOMP_COURT_LOG=1` the court says how many pixels that picture
+  differs in from the game's (`court framed picture differs in N pixels`, 0 when it is right, thousands for a fighter),
+  and `tools/check_online.sh`'s `BALL` with `WIDESCREEN=0:1` fails over 400. Also `Game::zoomWanted` (the court asks for the zoom by distance while it runs, unless its page says Whole
   court; the player's own zoom comes back after).
 - **The panel**: its health bars, names and clock (the objects at its top) are taken out of the object list while
   the court runs (`Description::panel`, the game's own test of a panel object, and `panelTop`, the list's y above

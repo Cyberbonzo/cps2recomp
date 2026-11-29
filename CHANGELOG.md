@@ -2,15 +2,42 @@
 
 ## Unreleased
 
+- **The Ball battle's Widescreen** is its own (on in the Enhanced preset): it widens the court while the Ball battle
+  lasts, and the game's own Widescreen (the Display tab's) is as it was afterwards. Online the host chooses it for both.
+- **A leaner in-game menu**: each tab keeps what a player changes while playing, the most changed first (Game: free
+  play, run-ahead, rewind, practice point, rapid fire; Display: the shader, the picture's shape and scaling...). Set-once
+  settings moved to the launcher: SOCD cleaner, Slowdown, Hidden characters, Straight to the title, SVG pictures, the
+  window, VSync and the picture's drawing, the board's settings (its Board card), the arcade monitor, the video and
+  export sizes. Its Online tab is Host a match and Set format alone (the match's readouts are on the match's own menu
+  and the launcher's Online page). Keyboard only is on the launcher's Controllers page.
+- **Training**: the Dummy's page comes right after Start and Start over; the old Training session switch is gone (Start
+  and Reset already turn a session on and off).
+- **Bests** (Survival, Ring out) can't be set in the menu: only beating them changes them.
+- **The online match's menu is the tabbed menu too**: the same top row (Back, Mute, Leave the match, Resume) and a tab for
+  the match and each of its pages (a mode's own, Network stats), in the CRT look over the game.
+- **Hide names, Hide win streak, Chat text and Online HUD opacity** are set on the launcher's Online page only: no longer
+  in the in-game menus.
+- **The icon** is the two boards alone, no 2 on them (the collection has CPS-1 games as well).
+- **Online Ball battle, from playtesting.** The other player has the Ball battle's page (and the tag team battle's) in
+  the Online menu before the host starts it, so they can choose their own fighter first; before, it came only once the
+  mode ran. The host chooses Widescreen on the Ball battle page for both players, from that page, and both screens
+  take it on the same frame without the court starting again (it is only how much of the court is shown); before, it
+  stayed as the match began. The rules the host set (Tag team, its order, Cross Fever, its meter and Duo controls) show
+  on the online menu only where they are in use, not as a greyed "Off" nobody can change.
+- **Online Ball battle at 4:3: no fighter is missing.** In the Street Fighter II games (World Warrior, Champion
+  Edition, Hyper Fighting, and their variants) a fighter whose colours the game keeps in other sets than 1 and 2 was
+  taken for part of the panel and left out of the picture the 4:3 court is looked at through, so with the host at 4:3
+  one player's character was invisible on both screens. `tools/check_online.sh` now fails a Ball battle whose 4:3
+  picture is missing one (`WIDESCREEN=0:1`, `1:0`).
+- **Street Fighter II (all five CPS-1 games): every fighter shows in the Endless battle, the Ring out, the Model viewer
+  and the Colour editor**, not only Ryu. A fighter is drawn in the colour set of its character, and the sets other than
+  01 and 02 were taken for the panel and left out; the Model viewer also took every set but 01 for another player's,
+  and put the second player where a CPS-1's 512 columns show it again.
 - **Online chat**: a long line goes on to the next instead of off the picture (4:3 above all), lines can be twice as
   long (120 letters), T (typing a line) shows the last eight said again for whoever looked away between rounds, and
   **Chat text** (the Online menu, Normal or Small) makes the letters smaller.
 - **An icon**: the A board and B board, stacked. On macOS, Windows, Linux and Android, on each game's window, beside
   the name in the launcher and at the left of the in-game menu's top row.
-- **Hotkeys for the in-game menu's options**: H (or a gamepad's Y) on an option's row asks for a key or button; while
-  playing it then steps that option (run-ahead through its frames, the shader through its list, a switch on and off;
-  Shift with a key goes back), and what it is now shows at the bottom. Keys and buttons that play the game, and the
-  menu's own, can't be one; off during online play, where the match decides. Kept per game in settings.ini.
 - The menu on a stood-up (vertical) picture fits: its top row no longer runs into itself.
 - **Online modes start at once, with no Ready.** The host's Start begins Ball battle, the tag team battle or a training
   session for both players straight away. To change their fighter, the other player opens their menu: the game pauses

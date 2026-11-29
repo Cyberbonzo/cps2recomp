@@ -64,6 +64,8 @@ inline constexpr Entry kPortuguese[] = {
     {"Up/Down: choose   Left/Right: change   {}: tab   {}: back   {}: close", "Cima/Baixo: escolher   Esquerda/Direita: mudar   {}: aba   {}: voltar   {}: fechar"},
     {"Q/E or LB/RB", "Q/E ou LB/RB"},
     {"Backspace or B", "Backspace ou B"},
+    {"Left/Right: the slot before or the next. Any other button: done.", "Esquerda/Direita: o slot anterior ou o próximo. Qualquer outro botão: pronto."},
+    {"The slot Save state and Load state use. {}, then Left/Right: another.", "O slot que Salvar estado e Carregar estado usam. {}, depois Esquerda/Direita: outro."},
     {"H or Y", "H ou Y"},
     {"{}: hotkey", "{}: atalho"},
     {"{}: tab   {}: back   {}: hotkey", "{}: aba   {}: voltar   {}: atalho"},

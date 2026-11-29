@@ -1153,6 +1153,7 @@ namespace {
         Start(machine, Kind::RingOut);
     }
     void StartCourt(Machine &machine) {
+        court::Widescreen(true); // (from the character choice on, as the court will be)
         Start(machine, Kind::Court);
     }
     void StartVsCpu(Machine &machine) {
@@ -1818,6 +1819,7 @@ namespace {
                 HandOver();
             }
         } else if (g.kind == Kind::Court) {
+            court::Widescreen(true); // (the Ball battle's own, changed in the menu while it lasts)
             // (no knock-out: the ball decides; a game won is shown, then the next begins where they stand)
             if (g.phase == Phase::Fighting) {
                 court::Frame(machine, lines, boxes, CameraX(), CameraY(), SeenLeft(), SeenRight());
@@ -2342,7 +2344,7 @@ void battle::Register(const Description &description) {
         for (const std::string &number : numbers) {
             choices.push_back(number.c_str());
         }
-        game.features.push_back({"survival_best", kSurvival, "Best", "The most opponents beaten in one survival. (Left puts it back.)", 0, choices});
+        game.features.push_back({"survival_best", kSurvival, "Best", "The most opponents beaten in one survival: only beating it changes it.", 0, choices});
     }
     game.pages.push_back({kRingOut, kModes, "No health: knock your opponent over the end of the stage, and jump down to the next."});
     game.commands.push_back({"ringout_start", kRingOut, "Start",
@@ -2359,7 +2361,7 @@ void battle::Register(const Description &description) {
         for (const std::string &number : numbers) {
             choices.push_back(number.c_str());
         }
-        game.features.push_back({"ringout_best", kRingOut, "Best", "The most ring outs in one go. (Left puts it back.)", 0, choices});
+        game.features.push_back({"ringout_best", kRingOut, "Best", "The most ring outs in one go: only beating it changes it.", 0, choices});
     }
     if (court::Described()) {
         court::RegisterPage(kModes, StartCourt, d.fighterChoices); // (its stage: the menu's Stage page)
