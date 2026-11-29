@@ -1868,7 +1868,16 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                 type.Draw(right - arrowWidth - (crt ? 6 : 12) * u - vw, ty, look.small, focused && crt ? look.onAccent : look.dim, said);
                 valueLeft = right - arrowWidth - 12 * u - vw;
             } else {
-                const bool arrows = !crt || focused;
+                // (a value only shown, a best score: no other choice offered, so no arrows that say it can be changed)
+                bool fixed = isFeature && m_config.offered && m_config.value;
+                if (fixed) {
+                    const int now = m_config.value(row.index);
+                    const int count = static_cast<int>(m_config.features[row.index].choices.size());
+                    for (int c = 0; c < count && fixed; c++) {
+                        fixed = c == now || !m_config.offered(row.index, c);
+                    }
+                }
+                const bool arrows = (!crt || focused) && !fixed;
                 const float inner = std::max(vw, boxWidth);
                 // (the CRT look's arrows only on the row chosen: the others' values at the edge, as a switch's are)
                 const float nextX = right - arrowWidth, valueX = arrows ? nextX - (crt ? 4 * u : 10 * u) - inner : right - inner;
@@ -1880,8 +1889,10 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                     type.Draw(nextX, ty, look.dot, arrowInk, ">");
                 }
                 valueLeft = prevX;
-                m_hits.push_back({kHitPrev, i, prevX - 6 * u, y, arrowWidth + 10 * u, h});
-                m_hits.push_back({kHitNext, i, nextX - 4 * u, y, arrowWidth + 10 * u, h});
+                if (!fixed) {
+                    m_hits.push_back({kHitPrev, i, prevX - 6 * u, y, arrowWidth + 10 * u, h});
+                    m_hits.push_back({kHitNext, i, nextX - 4 * u, y, arrowWidth + 10 * u, h});
+                }
             }
         }
         if (isFeature && m_config.hotkey) {
