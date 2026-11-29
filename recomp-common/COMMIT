@@ -1,5 +1,5 @@
 # A copy of recomp-common's src/ and launcher/, made by tools/sync-common.sh. Do not change it here.
-commit dc8848b592b5ec168fffd2c8d1c21be5792e882e
+commit 5f403426267d909e2eb5b78ae49bb8ee606c47c7
 5af89d5600e6023d29ef98c4ac825402ef46b9f3011d2fd08cb6fae6cca4fd11  arcade_screen.cpp
 09a1cc9fa343640c06e0141d2d0d3ba344099f164f12c5c784544c707083a0ea  arcade_screen.h
 b11d32594562d137caccbc15b6b9ee37262e5951969a25ccbf47060129004e20  arcade_sdl.h
@@ -19,7 +19,7 @@ a639c19cd26004a2fdcba3e8bfb6f3417e51c39932333dc770988bc79e3dfb7a  launcher/examp
 8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea  launcher/flags-LICENSE.txt
 4d29d84301e0e970e91b8bab6e8dd561f94074446535b99d680caf5ad4215a7c  launcher/flags.png
 ad80e5f2f9a71054f98163a2e0541cb4ada02d56e7bc9cfd45469aa116783e1d  launcher/launcher.cmake
-412db9ad562266b7cf8608c9314f163601982e41b96e06fd818c845568a02643  launcher/src/app.cpp
+66dc84bb33c9a2c7d9dba4e949a9f102f7b4cb14588bffb322bb6dff6e402be6  launcher/src/app.cpp
 d95aa2c606367da8abbb405e414892e617ef995591c97e15242cd1fcdfc14c21  launcher/src/app.h
 6c439b8c48db7008d280c85ed209f65d9730f15576fc71afa401342f2543ec65  launcher/src/bindings.h
 8a33942b7ac0be9542be1c1fc5afb4c44f914649b6dd3ffa69d1c9b0c7676bfc  launcher/src/chime.cpp
