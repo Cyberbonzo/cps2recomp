@@ -119,6 +119,7 @@ public:
     // The rows in small letters, close together, for a screen of few lines (the Arcade monitor page's Compact menu)
     void SetCompact(bool compact) {
         m_menu.SetCompact(compact);
+        m_onlineMenu.SetCompact(compact); // (online the same look: the CRT's only on a CRT, or where chosen)
     }
     bool Compact() const {
         return m_menu.Compact();

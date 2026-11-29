@@ -99,7 +99,7 @@ void Menu::OpenOnline(Online online) {
     config.tabsName = recomp::sdl::kTabsName;
     config.backName = recomp::sdl::kBackName;
     m_onlineMenu = recomp::Menu();
-    m_onlineMenu.SetCompact(true); // (drawn on the game's own picture, at the board's size)
+    m_onlineMenu.SetCompact(m_menu.Compact()); // (the CRT look on a CRT or where chosen: drawn on the game's own picture then)
     m_onlineMenu.Configure(std::move(config));
     m_onlineMenu.Open();
     m_online = true;
