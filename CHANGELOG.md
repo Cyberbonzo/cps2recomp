@@ -20,6 +20,41 @@
 - **Online names always along the top.** The Names shown option is gone: each side's names and win streak are on one
   line along the top of the picture, where they never cover the life bars. Hide names and Hide online win streak stay.
   Both players need this version (online protocol 22).
+- **The fighters stay drawn all over the Ball battle's court in The World Warrior, Champion Edition and Hyper
+  Fighting (and its CSL editions).** These games run on the older CPS-1 board, which places its sprites across only 512
+  columns, but their courts were made as wide as the stages are drawn (up to 768). A fighter who walked out towards a
+  court's ends disappeared, or was drawn on the other player's side, and on some stages player 1 was hardly seen at
+  all, online and off. Their courts are now the widescreen picture, 512 columns, on every stage, where the board draws
+  everything.
+- **Full screen and Widescreen are set once, for every game.** They were on each game's own page, so a player set them
+  again for every game. They are now a Display card on the launcher's Games page, kept for all the games; a game that
+  has no widescreen ignores that switch. Each game starts as the Games page says, and `--fullscreen` / `--window` on the
+  command line still decide for a run. Widescreen switched in a game's own menu is kept there too. The first time, the
+  launcher takes the values of the game you played last that had them set, so what you had carries over. (A change to
+  recomp-common, which other launchers share: `Toggle::global`.)
+- **A chime when someone invites you.** The launcher plays a short two-tone chime when a player in the waiting room
+  invites you to a match, once for each invitation, and not while Muted is on.
+- **A new launcher, in the in-game menu's look**: tabs along the top (Library, Online, Settings, Controllers, Multi game;
+  LB/RB go through them) and your games as a grid of pictures, each game's last screen when you quit it, with the one
+  chosen beside them: Play, Host online, Full screen, Widescreen, and its own page. Finding your ROM sets, updates and
+  the language are on the Settings tab.
+- **The launcher shows only what is set before a game starts**: the window, how the picture is drawn, the arcade
+  monitor's mode and what a host sets before hosting, on its Settings page (once Features); the board's own settings in
+  a card on each game's page; Keyboard only on the Controllers page. Training, the modes, cheats, shaders, the online
+  readouts and every other option are in the in-game menu, where they can be tried on the picture.
+- **The in-game menu in tabs.** Back, Save state, Load state, Slot, Reset game, Quit game and Resume stay in a row at
+  the top; every option is under one of nine tabs, the same in every game: Game, Display, Sound, Online, Training,
+  Modes, Stage, Cheats and Capture. LB/RB (or Q/E) change tab, X (or Delete) puts an option back as the Enhanced preset
+  has it, Left/Right set a switch, and the mouse reaches everything. An option changed from that preset is marked, and
+  each tab says how many it has. Beside the options: what the one chosen does, and its choices. Reset game and Quit
+  game ask for a second press.
+- **A CRT look for the menu**: on an arcade monitor (or with Compact menu on), the menu is drawn at the board's own
+  resolution in capitals, with a solid bar for the row chosen and one tab at a time, sharp on a 15 kHz screen.
+- **Less input lag with VSync on, full screen on Windows**: each frame's controls are read as late before the screen's
+  refresh that shows it as the port can (a frame delay, as on an arcade monitor), instead of just after the frame
+  before. The game keeps the board's pace and every frame goes up at the refresh it did; up to most of a refresh of
+  waiting is taken out of the controls' lag (at 120 and 144 Hz, less). The input lag readout's port time
+  now runs to that refresh.
 
 ## 1.6.0-beta.7
 
