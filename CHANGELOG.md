@@ -37,7 +37,8 @@ match need this version.
   and Reset already turn a session on and off).
 - **Bests** (Survival, Ring out) can't be set in the menu: only beating them changes them.
 - **The online match's menu is the tabbed menu too**: the same top row (Back, Mute, Leave the match, Resume) and a tab for
-  the match and each of its pages (a mode's own, Network stats), in the CRT look over the game.
+  the match and each of its pages (a mode's own, Network stats), in a window over the game like the in-game menu's (the CRT look only on a
+  CRT, or when it's chosen).
 - **Hide names, Hide win streak and Chat text** are set on the launcher's Online page only: no longer in the in-game
   menus.
 - **Overlay opacity** (was Online HUD opacity) is on the Display tab and the launcher's Display settings, and fades
