@@ -302,13 +302,38 @@ namespace {
     // Counter hits. A hit that catches a player in an attack (its +A9 set, +C7 not negative) is a counter hit: 023DD2
     // marks it (+26C, which the reeling and the damage go by: an eighth more, 0240C6; and the word at A5-5CBE, the
     // hit spark's), and 0244A8 then takes the attacker's damage modifier (+294) in place of the one hit's.
-    // With "Counter hits" on, every hit on player 2 (the dummy) takes the counter hit's way, whatever it was doing.
+    // With "Counter hits" on Always, every hit on player 2 (the dummy) takes the counter hit's way, whatever it was
+    // doing; on At random, one hit in two does (the others as the game has them, a counter hit only when it was caught
+    // attacking), so a player can practise seeing the counter hit and confirming into the combo for it.
     constexpr uint32_t kAttacking = 0xA9, kNoCounter = 0xC7, kCounterHit = 0x26C, kDamageModifier = 0x294;
     constexpr uint32_t kCounterTest = 0x023DD2, kDamageModifiers = 0x0244A8;
     constexpr int32_t kCounterSpark = -0x5CBE; // from A5
+    enum { kCounterOff, kCounterAlways, kCounterAtRandom }; // the feature's choices
+    constexpr uint32_t kGameRandom = 0xFF80AE; // the game's random number, a word (01BDA6 steps it)
+
+    // At random's pick for this hit: from the game's own memory only (its random number, the frames of the round's
+    // clock, both players' places to the fraction of a pixel), so a save state, the rewind and run-ahead pick the
+    // same again and the save state needs nothing more; mixed, so that a step of any of them changes the pick
+    bool CounterThisTime() {
+        uint32_t x = (static_cast<uint32_t>(Ram16(kGameRandom)) << 16) ^ Ram8(kClockFrames) ^
+                     Ram32(Player(0) + kX) ^ (Ram32(Player(1) + kX) * 0x9E3779B9u);
+        x ^= x >> 16;
+        x *= 0x7FEB352Du;
+        x ^= x >> 15;
+        x *= 0x846CA68Bu;
+        x ^= x >> 16;
+        return (x & 1) != 0;
+    }
 
     bool CounterForced(M68K &c) {
-        return FeatureOn("dummy_counter_hit") && PlayerOf(c.a[1]) == 1;
+        if (PlayerOf(c.a[1]) != 1) {
+            return false;
+        }
+        switch (FeatureValue("dummy_counter_hit")) {
+        case kCounterAlways: return true;
+        case kCounterAtRandom: return CounterThisTime();
+        default: return false;
+        }
     }
 
     // 023DD2: is the hit on A1 a counter hit (D0 1, not zero; marked), or not (D0 0)
@@ -468,8 +493,10 @@ void RegisterTraining() {
     game.features.push_back({"dummy_stun_mash", "Dummy", "Mashes out of stun",
                              "Stunned, the dummy works the stick and the buttons as fast as it can, as a player does to get out sooner."});
     game.features.push_back({"dummy_counter_hit", "Dummy", "Counter hits",
-                             "Every hit on player 2 is a counter hit, as if it had been caught starting an attack: the "
-                             "counter hit's damage, stun, spark and reeling."});
+                             "Hits on player 2 as counter hits, as if it had been caught starting an attack: the counter "
+                             "hit's damage, stun, spark and reeling. Always: every hit. At random: one hit in two, the "
+                             "others as the game has them, to practise seeing the counter hit and confirming into its combo.",
+                             0, {"Off", "Always", "At random"}});
     game.features.push_back({"dummy_computer", "Dummy", "Played by the game",
                              "Player 2 is the game's own computer player, as in a one-player game (at the board's difficulty "
                              "setting).",
