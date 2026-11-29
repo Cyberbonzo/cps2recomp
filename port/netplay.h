@@ -312,7 +312,7 @@ public:
     // The chat (issue #196): a line said to the other players, straight to them (never through the service; through
     // the host to the other joining machines), sent again until they have it; and the lines that have come since this
     // was last asked, in order, each with the machine that said it
-    static constexpr size_t kChatMost = 60;
+    static constexpr size_t kChatMost = 120; // (on a 4:3 picture two lines, three in the small letters; an older version shortens a longer one it is sent to 60)
     void Say(const std::string &text);
     std::vector<std::pair<int, std::string>> TakeHeard();
     void Command(const std::string &text);

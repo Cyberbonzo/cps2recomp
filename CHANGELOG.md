@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Online chat**: a long line goes on to the next instead of off the picture (4:3 above all), lines can be twice as
+  long (120 letters), T (typing a line) shows the last eight said again for whoever looked away between rounds, and
+  **Chat text** (the Online menu, Normal or Small) makes the letters smaller.
 - **An icon**: the A board and B board, stacked. On macOS, Windows, Linux and Android, on each game's window, beside
   the name in the launcher and at the left of the in-game menu's top row.
 - **Hotkeys for the in-game menu's options**: H (or a gamepad's Y) on an option's row asks for a key or button; while
