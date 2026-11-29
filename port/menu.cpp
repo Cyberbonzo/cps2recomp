@@ -273,8 +273,10 @@ void Menu::Configure(bool withStates) {
     config.icon = icon;
     // (each option's hotkey, shown on its row: H or Y there gives it one)
     LoadHotkeys();
-    config.hotkey = [this](size_t feature) { return feature < m_ids.size() ? m_hotkeys.Of(m_ids[feature]).Name() : std::string(); };
-    config.hotkeyName = recomp::sdl::kHotkeyName;
+    if (kHotkeys) {
+        config.hotkey = [this](size_t feature) { return feature < m_ids.size() ? m_hotkeys.Of(m_ids[feature]).Name() : std::string(); };
+        config.hotkeyName = recomp::sdl::kHotkeyName;
+    }
     m_menu.Configure(std::move(config));
     m_configured = true;
 }
@@ -287,6 +289,9 @@ void Menu::LoadHotkeys() {
 }
 
 bool Menu::HotkeyListen(const SDL_Event &event, const std::function<std::string(recomp::Hotkey)> &taken) {
+    if (!kHotkeys) {
+        return false;
+    }
     if (m_online || !m_menu.IsOpen()) {
         return false;
     }
@@ -302,6 +307,9 @@ bool Menu::HotkeyListen(const SDL_Event &event, const std::function<std::string(
 }
 
 std::string Menu::HotkeyPress(const SDL_Event &event) {
+    if (!kHotkeys) {
+        return "";
+    }
     if (!m_hotkeysLoaded) {
         LoadHotkeys(); // (before the menu is first opened: those kept from before)
     }

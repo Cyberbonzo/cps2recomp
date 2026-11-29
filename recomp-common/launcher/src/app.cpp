@@ -192,7 +192,7 @@ const launcher::Description& the_description() {
 // Who a game is, as the launcher keeps it: a port's one game, or one of a collection's.
 struct Target {
     const launcher::Description* about = nullptr;
-    std::string id, name, folder_name, exe, series, released, hardware, mod_of, file_section = "game", video_section = "video"; // (folder_name: its folder's, a collection's game's)
+    std::string id, name, folder_name, exe, genre, series, released, hardware, mod_of, file_section = "game", video_section = "video"; // (folder_name: its folder's, a collection's game's)
     std::filesystem::path folder;
 };
 
@@ -209,6 +209,7 @@ std::vector<Target> targets() {
             target.folder_name = game.folder && *game.folder ? game.folder : game.name;
             target.exe = game.exe;
             target.series = game.series ? game.series : "";
+            target.genre = game.genre ? game.genre : "";
             target.released = game.released ? game.released : "";
             target.hardware = game.hardware ? game.hardware : "";
             target.mod_of = game.mod_of ? game.mod_of : "";
@@ -727,6 +728,7 @@ App::App(SDL_Window* window)
         slot->name = target.name;
         slot->exe = target.exe;
         slot->series = target.series;
+        slot->genre = target.genre;
         slot->released = target.released;
         slot->hardware = target.hardware;
         slot->mod_of = target.mod_of;
@@ -740,6 +742,7 @@ App::App(SDL_Window* window)
         for (const auto& game : slots_) {
             if (!slot->mod_of.empty() && game->id == slot->mod_of) {
                 slot->series = game->series;
+                slot->genre = game->genre;
             }
         }
     }
@@ -6692,29 +6695,138 @@ SDL_Texture* App::tile_picture(size_t which, int& w, int& h) {
     return picture.texture;
 }
 
+// A row of text links above the Library tab's filters: where the players talk (Collection::community_url) and the code
+// (Collection::repo_url)
+void App::library_links(float width) {
+    (void)width;
+    if (!collection_) {
+        return;
+    }
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    float x = 0;
+    const auto one = [&](const char* id, const char* url, const char* title) {
+        if (!url) {
+            return;
+        }
+        if (x > 0) {
+            ImGui::SetCursorScreenPos(ImVec2(start.x + x, start.y));
+            ImGui::SetCursorScreenPos(ImVec2(start.x + x, start.y + px(3)));
+            ui::text("·", Font::Regular, ui::size::kDetail, ui::palette().tertiary);
+            x += px(14);
+        }
+        ImGui::SetCursorScreenPos(ImVec2(start.x + x, start.y));
+        if (ui::link(id, title) && interactive_) {  // (pictures for a test open nothing)
+            SDL_OpenURL(url);
+        }
+        x += ui::text_size(title, Font::Regular, ui::size::kDetail).x + px(8);
+    };
+    const char* community = collection_->community_title && *collection_->community_title ? collection_->community_title : "Join the community";
+    const std::string community_text = Tr(community);
+    one("##community", collection_->community_url, community_text.c_str());
+    const char* repo = collection_->repo_title && *collection_->repo_title ? collection_->repo_title : "Source code";
+    const std::string repo_text = Tr(repo);
+    one("##repo", collection_->repo_url, repo_text.c_str());
+    if (x > 0) {
+        ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + px(28)));
+    } else {
+        ImGui::SetCursorScreenPos(start);
+    }
+}
+
+// The game a mod is a mod of, whether or not that game is set up (mod_parent() is of the games that are); npos: not a mod
+size_t App::mod_base(size_t which) const {
+    const std::string& of = slots_[which]->mod_of;
+    for (size_t one = 0; !of.empty() && one < slots_.size(); one++) {
+        if (slots_[one]->id == of && slots_[one]->mod_of.empty()) {
+            return one;
+        }
+    }
+    return std::string::npos;
+}
+
+std::vector<size_t> App::mods_in_library(size_t which) const {
+    std::vector<size_t> list;
+    for (size_t one : order_) {
+        if (mod_base(one) == which && shown(one)) {
+            list.push_back(one);
+        }
+    }
+    return list;
+}
+
 // The Library tab: the games as a grid of pictures, the one chosen beside it (Play, its switches, its page)
 void App::library_grid(float width) {
     const ui::Palette& p = ui::palette();
     ImDrawList* list = ImGui::GetWindowDrawList();
-    // Above the grid: which games (every board's, or one's; all, or only those set up)
+    // Above the grid: a new version, the links, then the filters (search; every board's games or one's; only those set up;
+    // a genre; a series)
     {
-        std::vector<std::string> boards = hardwares();
-        const std::string now = hardware_chosen();
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        float line_x = 0, line_y = 0;
         const auto pill = [&](const char* id, const std::string& label, bool on) {
             const ImVec2 size = ui::text_size(label.c_str(), Font::Semibold, ui::size::kDetail) + ImVec2(px(26), px(14));
-            const ImVec2 at = ImGui::GetCursorScreenPos();
+            if (line_x > 0 && line_x + size.x > width) {
+                line_x = 0;
+                line_y += px(42);
+            }
+            const ImVec2 at = start + ImVec2(line_x, line_y);
+            ImGui::SetCursorScreenPos(at);
             const bool pressed = ImGui::InvisibleButton(id, size, ImGuiButtonFlags_EnableNav);
             const bool hovered = ImGui::IsItemHovered();
             list->AddRectFilled(at, at + size, on ? p.accent : hovered ? p.control_hover : p.control, size.y / 2);
             if (ImGui::IsItemFocused() && ui::focus_shown()) {
                 list->AddRect(at - ImVec2(px(3), px(3)), at + size + ImVec2(px(3), px(3)), p.accent, size.y / 2 + px(3), px(2));
             }
+            if (hovered) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            }
             ImGui::SetCursorScreenPos(at + ImVec2(px(13), px(7)));
             ui::text(label.c_str(), Font::Semibold, ui::size::kDetail, on ? p.primary_text : p.text);
-            ImGui::SetCursorScreenPos(ImVec2(at.x + size.x + px(8), at.y));
+            line_x += size.x + px(8);
             return pressed;
         };
-        const ImVec2 start = ImGui::GetCursorScreenPos();
+        const auto newline = [&] {
+            line_x = 0;
+            line_y += px(42);
+        };
+        const auto heading = [&](const char* label) {
+            if (line_x > 0) {
+                newline();
+            }
+            ImGui::SetCursorScreenPos(start + ImVec2(0, line_y + px(9)));
+            ui::text(label, Font::Semibold, ui::size::kSmall, p.secondary);
+            line_x = px(78);
+        };
+#ifdef LAUNCHER_UPDATE_REPO
+        // A new version: a notice that leads to the update card, on the Settings tab
+        if (update_news()) {
+            const launcher::Updater::Status status = updater_->status();
+            const std::string text = status.state == launcher::Updater::State::Installed ? TrFormat("Version {}, installed: see Settings", {status.version})
+                                                                                          : TrFormat("Version {} is out: update in Settings", {status.version});
+            if (pill("##update", text, true)) {
+                for (int i = 0; i < tab_count(); i++) {
+                    if (port_page(i) < 0 && own_page(i) == Page::Features) {
+                        page_ = i;
+                    }
+                }
+            }
+            newline();
+        }
+#endif
+        if (collection_ && (collection_->community_url || collection_->repo_url)) {
+            ImGui::SetCursorScreenPos(start + ImVec2(0, line_y));
+            library_links(width);
+            line_y += px(30);
+        }
+        // The search (by name or series; Esc empties it)
+        ImGui::SetCursorScreenPos(start + ImVec2(0, line_y));
+        const float box = std::min(px(300), width * 0.45f);
+        ImGui::PushID("##library-search");
+        ui::search_box("##search", library_search_, sizeof library_search_, "Search games", box / ui::scale());
+        ImGui::PopID();
+        line_x = box + px(12);
+        std::vector<std::string> boards = hardwares();
+        const std::string now = hardware_chosen();
         if (!boards.empty()) {
             if (pill("##all", Tr("All"), now.empty())) {
                 prefs_.set("games", "hardware", "");
@@ -6741,17 +6853,90 @@ void App::library_grid(float width) {
                 prefs_.save();
             }
         }
-        ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + px(48)));
+        // Genre and series: a pill for each of the games' own, one at a time
+        std::vector<std::string> genres, serieses;
+        std::map<std::string, int> in_series;
+        for (size_t which : order_) {
+            const Slot& one = *slots_[which];
+            if (!one.has_program() || mod_base(which) != std::string::npos) {
+                continue;
+            }
+            if (!one.genre.empty() && std::find(genres.begin(), genres.end(), one.genre) == genres.end()) {
+                genres.push_back(one.genre);
+            }
+            if (!one.series.empty() && in_series[one.series]++ == 0) {
+                serieses.push_back(one.series);
+            }
+        }
+        serieses.erase(std::remove_if(serieses.begin(), serieses.end(), [&](const std::string& name) { return in_series[name] < 2; }), serieses.end());
+        if (std::find(genres.begin(), genres.end(), library_genre_) == genres.end()) {
+            library_genre_.clear();
+        }
+        if (std::find(serieses.begin(), serieses.end(), library_series_) == serieses.end()) {
+            library_series_.clear();
+        }
+        const auto group = [&](const char* title, const char* id, const std::vector<std::string>& names, std::string& chosen) {
+            if (names.size() < 2) {
+                return;
+            }
+            heading(title);
+            if (pill((std::string("##all-") + id).c_str(), Tr("All"), chosen.empty())) {
+                chosen.clear();
+            }
+            for (size_t i = 0; i < names.size(); i++) {
+                ImGui::PushID(static_cast<int>(i));
+                if (pill((std::string("##") + id).c_str(), names[i], chosen == names[i])) {
+                    chosen = names[i];
+                }
+                ImGui::PopID();
+            }
+        };
+        group("GENRE", "genre", genres, library_genre_);
+        group("SERIES", "series", serieses, library_series_);
+        ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + line_y + px(48)));
     }
+    // (each game, then its mods, which have tiles of their own)
     std::vector<size_t> games;
     for (size_t which : order_) {
-        if (shown(which) && mod_parent(which) == std::string::npos) {
+        if (shown(which) && mod_base(which) == std::string::npos) {
             games.push_back(which);
+            for (size_t mod : mods_in_library(which)) {
+                if (shown(mod) && std::find(games.begin(), games.end(), mod) == games.end()) {
+                    games.push_back(mod);
+                }
+            }
         }
     }
     if (games.empty()) {
         find_card(width);
         return;
+    }
+    // (the genre, the series and what is typed: the games that are all of them)
+    {
+        std::string search = library_search_;
+        std::transform(search.begin(), search.end(), search.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const auto lower = [](std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return text;
+        };
+        games.erase(std::remove_if(games.begin(), games.end(),
+                                   [&](size_t which) {
+                                       const Slot& one = *slots_[which];
+                                       const size_t base = mod_base(which);
+                                       const std::string base_name = base == std::string::npos ? std::string() : slots_[base]->name;
+                                       return (!library_genre_.empty() && one.genre != library_genre_) ||
+                                              (!library_series_.empty() && one.series != library_series_) ||
+                                              (!search.empty() && lower(one.name).find(search) == std::string::npos &&
+                                               lower(one.series).find(search) == std::string::npos &&
+                                                lower(base_name).find(search) == std::string::npos &&
+                                                lower(one.id).find(search) == std::string::npos);
+                                   }),
+                    games.end());
+        if (games.empty()) {
+            ui::gap(8);
+            ui::text("No game matches. Clear the search or the filters above.", Font::Regular, ui::size::kBody, p.secondary);
+            return;
+        }
     }
     if (picked_game_ >= slots_.size() || std::find(games.begin(), games.end(), picked_game_) == games.end()) {
         picked_game_ = games.front();
@@ -6790,7 +6975,9 @@ void App::library_grid(float width) {
             const bool usable = !one.checking && !one.file_path.empty() && file.usable();
             ImGui::SetCursorScreenPos(at);
             ImGui::PushID(static_cast<int>(which));
+            ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32(0, 0, 0, 0));  // (the one ring is ours, drawn below)
             const bool pressed = ImGui::InvisibleButton("##tile", ImVec2(tile_w, tile_h), ImGuiButtonFlags_EnableNav);
+            ImGui::PopStyleColor();
             const bool hovered = ImGui::IsItemHovered();
             const bool focused = ImGui::IsItemFocused() && ui::focus_shown();
             if (focused && picked_game_ != which) {
@@ -6857,6 +7044,7 @@ void App::library_grid(float width) {
             ImGui::SetCursorScreenPos(at + ImVec2(px(12), picture_h + (named ? px(31) : px(20))));
             const std::string status = one.game.running() ? std::string(Tr("Playing…"))
                                        : one.checking     ? std::string(Tr("Checking…"))
+                                       : usable && mod_base(which) != std::string::npos ? TrFormat("Mod of {}", {slots_[mod_base(which)]->name})
                                        : usable           ? (one.series.empty() ? std::string(Tr("Ready")) : one.series)
                                                           : std::string(Tr("No ROM set"));
             ui::text(ui::fit_end(status, Font::Regular, ui::size::kDetail, tile_w - px(24)).c_str(), Font::Regular, ui::size::kDetail,
@@ -6906,6 +7094,24 @@ void App::library_pane(size_t which, float width, float height) {
     if (!facts.empty()) {
         ui::gap(4);
         ui::text(facts.c_str(), Font::Regular, ui::size::kDetail, p.secondary, inner);
+    }
+    if (const size_t base = mod_base(which); base != std::string::npos) {
+        ui::gap(4);
+        ui::text(TrFormat("Mod of {}", {slots_[base]->name}).c_str(), Font::Regular, ui::size::kDetail, p.secondary, inner);
+    }
+    if (const std::vector<size_t> mods = mods_in_library(which); !mods.empty()) {
+        // (its mods: names that choose their tiles)
+        ui::gap(8);
+        ui::text("Mods", Font::Semibold, ui::size::kSmall, p.secondary);
+        for (size_t mod : mods) {
+            const ImVec2 line = ImGui::GetCursorScreenPos();
+            ImGui::PushID(static_cast<int>(mod));
+            if (ui::link("##mod", ui::fit_end(slots_[mod]->name, Font::Regular, ui::size::kDetail, inner - px(8)).c_str())) {
+                picked_game_ = mod;
+            }
+            ImGui::PopID();
+            ImGui::SetCursorScreenPos(ImVec2(line.x, line.y + px(22)));
+        }
     }
     ui::gap(12);
     {
@@ -6960,13 +7166,6 @@ void App::library_pane(size_t which, float width, float height) {
     ui::gap(16);
     if (ui::button("ROM set, board and more", Kind::Secondary, inner / ui::scale())) {
         open_details(which);
-    }
-    // (where the players talk, Collection::community_url)
-    if (collection_ && collection_->community_url) {
-        ui::gap(10);
-        if (ui::button(collection_->community_button ? collection_->community_button : "Join us", Kind::Secondary, inner / ui::scale())) {
-            SDL_OpenURL(collection_->community_url);
-        }
     }
     if (!one.play_error.empty() || (!one.game.running() && one.game.exit_code() != 0)) {
         ui::gap(12);

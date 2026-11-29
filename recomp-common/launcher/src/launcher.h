@@ -327,6 +327,10 @@ struct CollectionGame {
     // the sidebar is under that game's, which opens and closes like a series' row, so that a game's mods don't fill
     // the list; it moves with that game, and is listed after it on the Games page and its series' page.
     const char *mod_of = nullptr;
+    // What kind of game it is, as the player reads it ("Fighting", "Shmup", "Beat 'em up"), or nullptr. The Library tab
+    // (Layout::Tabs) has a pill for each distinct genre, to list only those games. (Last, so that a port's list of
+    // values in order keeps its meaning: set it as `c.games.back().genre = "Fighting"`.)
+    const char *genre = nullptr;
 };
 
 // A choice of a multi-game mode's: a row of its card on the Multi game page, kept in launcher.ini under
@@ -421,6 +425,11 @@ struct Collection {
     const char *community_title = "";
     const char *community_detail = "";
     const char *community_button = "Open";
+    // A link to where the code is (a GitHub repository): the Library tab (Layout::Tabs) shows it as a text link beside
+    // the community's, above the filters, and the Games page (Layout::Sidebar) under its heading. `repo_title` is its
+    // words ("Source code"). nullptr: none.
+    const char *repo_url = nullptr;
+    const char *repo_title = nullptr;
 };
 
 // A collection's own file defines this (and not describe()).

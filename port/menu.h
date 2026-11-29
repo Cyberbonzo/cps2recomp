@@ -31,6 +31,9 @@ public:
     // Hotkeys (recomp-common/hotkey.h; settings.ini's [menu] hotkeys): H or Y on an option's row asks for a key or
     // button. HotkeyListen: an event while it asks, which answers it (true: the event was that), `taken` saying why
     // one plays the game. HotkeyPress: in the game, a hotkey's event steps its option; what it is now ("" none).
+    // (off for now: the user found it too rough to offer, 2026-11-29; true brings back the menu's H/Y, the rows' keys and
+    // the keys in the game, all of it still here)
+    static constexpr bool kHotkeys = false;
     bool HotkeyListen(const SDL_Event &event, const std::function<std::string(recomp::Hotkey)> &taken);
     std::string HotkeyPress(const SDL_Event &event);
     bool Hotkeys() const {
