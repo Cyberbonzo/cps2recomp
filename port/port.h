@@ -451,7 +451,8 @@ struct Port {
     // and player 1's light punch held: the first frame whose picture is not the same), the least of the tries (a
     // fighter that cannot move answers nothing). Online, the match's input delay on top; run-ahead's frames off that.
     // The port's: from a key or button going down (the event's own time) to the frame that has it handed to the
-    // screen, the window's to say (LagPressed, LagShown). What the screen itself adds is not known here.
+    // screen, or with VSync on where the screen's refreshes are followed, to the refresh it goes up at; the window's to
+    // say (LagPressed, LagShown). What the screen itself adds is not known here.
     struct Lag {
         static constexpr int kFrames = 10, kTries = 3;
         int game = 0, tries = 0; // (0: not found yet)
