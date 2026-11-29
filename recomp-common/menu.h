@@ -311,6 +311,7 @@ private:
     int m_zone = kZoneRows;
     int m_barAt = 1;
     int m_armed = -1; // (the bar's item pressed once: Reset and Quit want a second)
+    bool m_slotEdit = false; // (the bar's Slot taken up: Left and Right change it)
     const MenuFont *m_font = nullptr;
     // (where DrawTabbed last put each thing the mouse can point at)
     struct Hit {

@@ -4997,6 +4997,10 @@ std::string LauncherFeatureList() {
         "crt_output", "crt_display",                                                 // the arcade monitor's mode
         "online_first_to", "online_unlisted", "online_host_delay", "online_people",   // set before hosting
         "online_hide_names", "online_hide_streak", "online_chat_size", "online_hud_opacity", // how a match shows (port/menu.cpp: launcher only)
+        "online_ping", "online_stats", "online_link_rtt", "online_delay", "online_wait_input",  // the match's readouts (and its own menu)
+        // (set once: the in-game menu leaves them to the launcher, port/menu.cpp's InGameMenu)
+        "socd", "slowdown", "hidden_characters", "skip_intro", "export_svg", "video_size", "video_replay", "scene_clip_length",
+        "model_export_size",
     };
     for (recomp::FeatureInfo &f : list) {
         if (std::any_of(std::begin(kInLauncher), std::end(kInLauncher), [&f](const char *name) { return f.name == name; })) {

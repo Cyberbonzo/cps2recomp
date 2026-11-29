@@ -2342,7 +2342,7 @@ void battle::Register(const Description &description) {
         for (const std::string &number : numbers) {
             choices.push_back(number.c_str());
         }
-        game.features.push_back({"survival_best", kSurvival, "Best", "The most opponents beaten in one survival. (Left puts it back.)", 0, choices});
+        game.features.push_back({"survival_best", kSurvival, "Best", "The most opponents beaten in one survival: only beating it changes it.", 0, choices});
     }
     game.pages.push_back({kRingOut, kModes, "No health: knock your opponent over the end of the stage, and jump down to the next."});
     game.commands.push_back({"ringout_start", kRingOut, "Start",
@@ -2359,7 +2359,7 @@ void battle::Register(const Description &description) {
         for (const std::string &number : numbers) {
             choices.push_back(number.c_str());
         }
-        game.features.push_back({"ringout_best", kRingOut, "Best", "The most ring outs in one go. (Left puts it back.)", 0, choices});
+        game.features.push_back({"ringout_best", kRingOut, "Best", "The most ring outs in one go: only beating it changes it.", 0, choices});
     }
     if (court::Described()) {
         court::RegisterPage(kModes, StartCourt, d.fighterChoices); // (its stage: the menu's Stage page)

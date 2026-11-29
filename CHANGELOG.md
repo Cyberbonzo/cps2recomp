@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A leaner in-game menu**: each tab keeps what a player changes while playing, the most changed first (Game: free
+  play, run-ahead, rewind, practice point, rapid fire; Display: the shader, the picture's shape and scaling...). Set-once
+  settings moved to the launcher: SOCD cleaner, Slowdown, Hidden characters, Straight to the title, SVG pictures, the
+  window, VSync and the picture's drawing, the board's settings (its Board card), the arcade monitor, the video and
+  export sizes. Its Online tab is Host a match and Set format alone (the match's readouts are on the match's own menu
+  and the launcher's Online page). Keyboard only is on the launcher's Controllers page.
+- **Training**: the Dummy's page comes right after Start and Start over; the old Training session switch is gone (Start
+  and Reset already turn a session on and off).
+- **Bests** (Survival, Ring out) can't be set in the menu: only beating them changes them.
 - **The online match's menu is the tabbed menu too**: the same top row (Back, Mute, Leave the match, Resume) and a tab for
   the match and each of its pages (a mode's own, Network stats), in the CRT look over the game.
 - **Hide names, Hide win streak, Chat text and Online HUD opacity** are set on the launcher's Online page only: no longer

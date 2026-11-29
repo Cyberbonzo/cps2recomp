@@ -23,15 +23,47 @@
 namespace port {
 
 namespace {
-    // The features set on the launcher's Online page alone, not in the in-game menu: how this player's own screen shows
-    // an online match (port/main.cpp's kInLauncher has them too, so the launcher shows them)
-    bool LauncherOnly(const char *name) {
-        for (const char *one : {"online_hide_names", "online_hide_streak", "online_chat_size", "online_hud_opacity"}) {
-            if (!strcmp(name, one)) {
-                return true;
+    // What the in-game menu leaves out, to keep it to what a player changes while playing (the user's playtest,
+    // 2026-11-29): the settings that are set once, on the launcher (port/main.cpp's kInLauncher lists them so it shows
+    // them), and the online match's own (its menu, Port::OpenOnlineMenu, has those). training_mode is a session's own
+    // state, which Start and Reset set: never a row.
+    bool InGameMenu(const cps2recomp::Feature &feature) {
+        const std::string name = feature.name, category = feature.category;
+        if (category == recomp::layout::kBoard || category == "Arcade monitor") {
+            return false; // (the board's operator settings: the launcher's Board card; the CRT: its Settings)
+        }
+        if (category == "Online") {
+            return name == "online_first_to"; // (beside Host a match; the rest: the launcher and the match's menu)
+        }
+        for (const char *one : {"socd", "slowdown", "hidden_characters", "skip_intro", "keyboard_only", "export_svg", "window_size",
+                                "display_vsync", "display_picture", "video_size", "video_replay", "scene_clip_length",
+                                "model_export_size", "training_mode"}) {
+            if (name == one) {
+                return false;
             }
         }
-        return false;
+        return true;
+    }
+    // A best score (Survival's, Ring out's): shown, never set in the menu; only beating it changes it
+    bool ReadOnly(const char *name) {
+        const size_t n = strlen(name);
+        return n > 5 && !strcmp(name + n - 5, "_best");
+    }
+    // The order a tab's rows come in: those most often changed first (the rest after them, as the game lists them)
+    int MenuRank(const char *name) {
+        static const char *const kOrder[] = {
+            "free_play", "run_ahead", "rewind", "practice_point", "rapid_fire",                                   // Game
+            "display_shader", "display_shape", "display_scaling", "custom_colours", "other_stages", "widescreen_walls", "input_lag", // Display
+            "custom_soundtrack", "sound_filter",                                                                  // Sound
+            "hit_boxes", "frame_data", "frame_meter", "input_display", "damage_readout", "health_refill", "gauge_refill",
+            "restart_at", "frame_log",                                                                            // Training
+        };
+        for (size_t i = 0; i < std::size(kOrder); i++) {
+            if (!strcmp(name, kOrder[i])) {
+                return static_cast<int>(i);
+            }
+        }
+        return static_cast<int>(std::size(kOrder));
     }
 
     // The first page's own rows
@@ -139,15 +171,17 @@ void Menu::Configure(bool withStates) {
     // one side alone would leave the two games apart; the host sets them before hosting)
     const std::function<bool(size_t)> decided = matchDecides;
     m_ids.assign(config.features.size(), "");
-    // (the menu's rows are the game's features but those set on the launcher's Online page alone, how this player's own
-    // screen shows a match: `of` maps a row back to the game's feature)
+    // (the menu's rows are the game's features the in-game menu keeps, InGameMenu, most often changed first, MenuRank:
+    // `of` maps a row back to the game's feature)
     const size_t base = config.features.size();
     auto of = std::make_shared<std::vector<size_t>>();
     for (size_t i = 0; i < game.features.size(); i++) {
-        if (LauncherOnly(game.features[i].name)) {
-            continue;
+        if (InGameMenu(game.features[i])) {
+            of->push_back(i);
         }
-        of->push_back(i);
+    }
+    std::stable_sort(of->begin(), of->end(), [&game](size_t a, size_t b) { return MenuRank(game.features[a].name) < MenuRank(game.features[b].name); });
+    for (const size_t i : *of) {
         m_ids.push_back(game.features[i].name);
         const cps2recomp::Feature &feature = game.features[i];
         std::string description = feature.description;
@@ -224,7 +258,7 @@ void Menu::Configure(bool withStates) {
     };
     config.setValue = [decided, featureOf](size_t row, int value) {
         const size_t feature = featureOf(row);
-        if (feature == SIZE_MAX || (decided && decided(feature))) {
+        if (feature == SIZE_MAX || (decided && decided(feature)) || ReadOnly(cps2recomp::TheGame().features[feature].name)) {
             return;
         }
         cps2recomp::SetFeatureValue(cps2recomp::TheGame().features[feature].name, value);
@@ -243,6 +277,9 @@ void Menu::Configure(bool withStates) {
         }
         config.offered = [offered, featureOf](size_t row, int choice) {
             const size_t feature = featureOf(row);
+            if (feature < offered.size() && ReadOnly(cps2recomp::TheGame().features[feature].name)) {
+                return false; // (only the one it is: Left and Right pass it by)
+            }
             return feature >= offered.size() || choice < 0 || choice >= static_cast<int>(offered[feature].size()) || offered[feature][static_cast<size_t>(choice)];
         };
     }
