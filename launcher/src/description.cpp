@@ -20,6 +20,8 @@
 #include "../../port/netplay.h"
 
 #include <algorithm>
+#include <cctype>
+#include <deque>
 #include <deque>
 #include <filesystem>
 #include <string>
@@ -61,9 +63,32 @@ struct GameInfo {
     // The kind of game, for the Library's Genre filter (game.cfg's genre: Fighting, Beat-'em-up, Shoot-'em-up, Puzzle,
     // Action; launcher::CollectionGame::genre)
     const char* genre;
+    // When it came out, for the Library's sorts (game.cfg's released: YYYY-MM or YYYY-MM-DD; ""): the date in its
+    // set's name, "(USA 940520)", where it has none
+    const char* released;
 };
 #ifdef LAUNCHER_COLLECTION
 const GameInfo* game_of_set(const char* set);
+// When a game came out (GameInfo::released): game.cfg's, else the board's date in its set's name ("(Japan 970519)":
+// 1997-05-19); nullptr: neither
+const char* released_of(const GameInfo& game) {
+    static std::deque<std::string> kept;  // (the launcher keeps the pointer)
+    if (*game.released) {
+        return game.released;
+    }
+    const std::string name = game.rom_name;
+    const size_t close = name.rfind(')');
+    if (close == std::string::npos || close < 6) {
+        return nullptr;
+    }
+    const std::string date = name.substr(close - 6, 6);
+    if (!std::all_of(date.begin(), date.end(), [](unsigned char c) { return std::isdigit(c); }) || name[close - 7] != ' ') {
+        return nullptr;
+    }
+    const int year = std::stoi(date.substr(0, 2));
+    kept.push_back(std::to_string(year >= 70 ? 1900 + year : 2000 + year) + "-" + date.substr(2, 2) + "-" + date.substr(4, 2));
+    return kept.back().c_str();
+}
 const GameInfo* game_of_id(const std::string& id);
 // The ids in a list of them (game.cfg's guests)
 std::vector<std::string> ids_in(const char* list) {
@@ -564,6 +589,7 @@ const launcher::Collection& launcher::describe_collection() {
             c.games.push_back({game.id, game.name, game.id, "", describe_game(game), *game.series ? game.series : nullptr, nullptr, nullptr,
                                nullptr, *game.mod_of ? game.mod_of : nullptr});
             c.games.back().genre = *game.genre ? game.genre : nullptr;
+            c.games.back().released = released_of(game);
         }
         // (the Library's links, above its filters: the community's and the source's)
         c.repo_url = "https://github.com/tmcleroy/cps2recomp";

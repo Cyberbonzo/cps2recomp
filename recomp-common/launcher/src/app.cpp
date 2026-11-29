@@ -4757,7 +4757,7 @@ void App::folder_card(const char* title, const std::filesystem::path& where, boo
 // The version, whether there is a newer one, and getting it. While there is one (or it is being installed) the card
 // is at the top of the first page; otherwise at its end, with the switch for checking when the launcher opens (a
 // collection's Games page has it at the top either way: `always`).
-void App::update_card(float width, bool top, bool always) {
+void App::update_card(float width, bool top, bool always, bool titled) {
     using State = launcher::Updater::State;
     const ui::Palette& p = ui::palette();
     const launcher::Updater::Status status = updater_->status();
@@ -4768,8 +4768,10 @@ void App::update_card(float width, bool top, bool always) {
     if (!top) {
         ui::gap(36);
     }
-    ui::text(news ? "NEW VERSION" : "UPDATES", Font::Semibold, ui::size::kDetail, news ? p.accent : p.secondary);
-    ui::gap(10);
+    if (titled) {
+        ui::text(news ? "NEW VERSION" : "UPDATES", Font::Semibold, ui::size::kDetail, news ? p.accent : p.secondary);
+        ui::gap(10);
+    }
     Card card(width, news);
     const bool running = any_running();
     std::string title = status.state == State::Installed ? TrFormat("Version {}, installed", {status.version})
@@ -6617,6 +6619,15 @@ void App::top_bar(float width) {
         x += px(6);
         chip("RB");
     }
+    // (right of the tabs: where the players talk and the code, where there's room)
+    if (collection_ && (collection_->community_url || collection_->repo_url)) {
+        const float links = library_links_width();
+        const float at = origin.x + width - px(24) - links;
+        if (at > x + px(16)) {
+            ImGui::SetCursorScreenPos(ImVec2(at, origin.y + (height - ui::text_size("Ag", Font::Regular, ui::size::kDetail).y) / 2));
+            library_links(links);
+        }
+    }
 }
 
 // A game's own page (its file, its board's settings, its place in the list): from the grid's pane
@@ -6700,7 +6711,20 @@ SDL_Texture* App::tile_picture(size_t which, int& w, int& h) {
     return picture.texture;
 }
 
-// A row of text links above the Library tab's filters: where the players talk (Collection::community_url) and the code
+// The links' width on one line (library_links)
+float App::library_links_width() const {
+    float x = 0;
+    const auto one = [&](const char* url, const char* title, const char* fallback) {
+        if (url) {
+            x += (x > 0 ? px(14) : 0) + ui::text_size(Tr(std::string(title && *title ? title : fallback)).c_str(), Font::Regular, ui::size::kDetail).x + px(8);
+        }
+    };
+    one(collection_->community_url, collection_->community_title, "Join the community");
+    one(collection_->repo_url, collection_->repo_title, "Source code");
+    return x;
+}
+
+// A row of text links in the top bar, right of the tabs: where the players talk (Collection::community_url) and the code
 // (Collection::repo_url)
 void App::library_links(float width) {
     (void)width;
@@ -6759,6 +6783,67 @@ std::vector<size_t> App::mods_in_library(size_t which) const {
     return list;
 }
 
+// The Library's order (launcher.ini [games] library_sort): "" the collection's (each series together, as order_ has
+// it), "name", "released" (oldest first; unknown last), "newest" (newest first) or "played" (the game played last
+// first, by its log's time; never played last). A game's mods stay right after it.
+void App::library_sort(std::vector<size_t>& games) {
+    const std::string by = prefs_.get("games", "library_sort");
+    if (by.empty()) {
+        return;
+    }
+    if (by == "played" && ImGui::GetTime() >= played_checked_) {
+        played_checked_ = ImGui::GetTime() + 3.0;  // (looked at again every few seconds: a game just quit moves up)
+        for (const auto& one : slots_) {
+            std::error_code error;
+            const auto when = std::filesystem::last_write_time(one->folder / "logs" / "game.log", error);
+            played_[one->id] = error ? 0 : static_cast<long long>(when.time_since_epoch().count());
+        }
+    }
+    // (each game with its mods after it: one unit; a mod whose game isn't shown is one by itself)
+    std::vector<std::vector<size_t>> units;
+    for (size_t which : games) {
+        const size_t base = mod_base(which);
+        if (base != std::string::npos && !units.empty() && units.back().front() == base) {
+            units.back().push_back(which);
+        } else {
+            units.push_back({which});
+        }
+    }
+    const auto lower = [](std::string text) {
+        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return text;
+    };
+    const auto last = [&](const std::vector<size_t>& unit) {
+        long long most = 0;
+        for (size_t which : unit) {
+            const auto at = played_.find(slots_[which]->id);
+            most = std::max(most, at == played_.end() ? 0LL : at->second);
+        }
+        return most;
+    };
+    std::stable_sort(units.begin(), units.end(), [&](const std::vector<size_t>& a, const std::vector<size_t>& b) {
+        const Slot &x = *slots_[a.front()], &y = *slots_[b.front()];
+        if (by == "released" || by == "newest") {
+            if (x.released.empty() != y.released.empty()) {
+                return y.released.empty();
+            }
+            if (x.released != y.released) {
+                return by == "newest" ? x.released > y.released : x.released < y.released;
+            }
+        } else if (by == "played") {
+            const long long p = last(a), q = last(b);
+            if (p != q) {
+                return p > q;
+            }
+        }
+        return lower(x.name) < lower(y.name);
+    });
+    games.clear();
+    for (const auto& unit : units) {
+        games.insert(games.end(), unit.begin(), unit.end());
+    }
+}
+
 // The Library tab: the games as a grid of pictures, the one chosen beside it (Play, its switches, its page)
 void App::library_grid(float width) {
     const ui::Palette& p = ui::palette();
@@ -6803,17 +6888,14 @@ void App::library_grid(float width) {
             ui::text(label, Font::Semibold, ui::size::kSmall, p.secondary);
             line_x = px(78);
         };
-        if (collection_ && (collection_->community_url || collection_->repo_url)) {
-            ImGui::SetCursorScreenPos(start + ImVec2(0, line_y));
-            library_links(width);
-            line_y += px(30);
-        }
         // A drawer's header: its name and a chevron (down while closed, up while open); `lit`: in the accent colour
         // (a new version; a filter on while the drawer is closed)
+        // (the drawers' headers side by side on one line: `drawer_x` along it)
+        float drawer_x = 0;
         const auto drawer = [&](const char* id, const char* label, bool& open, bool lit) {
-            const ImVec2 text = ui::text_size(label, Font::Semibold, ui::size::kBody);
-            const ImVec2 size(text.x + px(52), px(34));
-            const ImVec2 at = start + ImVec2(0, line_y);
+            const ImVec2 text = ui::text_size(label, Font::Semibold, ui::size::kDetail);
+            const ImVec2 size(text.x + px(40), px(28));
+            const ImVec2 at = start + ImVec2(drawer_x, line_y);
             ImGui::SetCursorScreenPos(at);
             if (ImGui::InvisibleButton(id, size, ImGuiButtonFlags_EnableNav)) {
                 open = !open;
@@ -6827,25 +6909,28 @@ void App::library_grid(float width) {
                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             }
             const ImU32 ink = lit ? p.accent : p.text;
-            ImGui::SetCursorScreenPos(at + ImVec2(px(14), (size.y - text.y) / 2));
-            ui::text(label, Font::Semibold, ui::size::kBody, ink);
-            ui::chevron(at + ImVec2(size.x - px(20), size.y / 2), px(10), ink, !open);
-            line_y += size.y + px(10);
+            ImGui::SetCursorScreenPos(at + ImVec2(px(12), (size.y - text.y) / 2));
+            ui::text(label, Font::Semibold, ui::size::kDetail, ink);
+            ui::chevron(at + ImVec2(size.x - px(16), size.y / 2), px(8), ink, !open);
+            drawer_x += size.x + px(8);
         };
 #ifdef LAUNCHER_UPDATE_REPO
         if (update_news() && !update_opened_) {
             update_open_ = update_opened_ = true;  // (once: closed again, it stays closed)
         }
         drawer("##update-drawer", Tr("Update"), update_open_, update_news());
+#endif
+        const bool filtering = library_search_[0] != 0 || !library_series_.empty() || !hardware_chosen().empty();
+        drawer("##filter-drawer", Tr("Filter & Sort"), filter_open_, filtering && !filter_open_);
+        line_y += px(28 + 10);
+#ifdef LAUNCHER_UPDATE_REPO
         if (update_open_) {
             ImGui::SetCursorScreenPos(start + ImVec2(0, line_y));
             const float top = ImGui::GetCursorScreenPos().y;
-            update_card(std::min(width, px(kContentMaxWidth)), true, true);
-            line_y += ImGui::GetCursorScreenPos().y - top;
+            update_card(std::min(width, px(kContentMaxWidth)), true, true, false);  // (the drawer's name is its title)
+            line_y += ImGui::GetCursorScreenPos().y - top - px(14);
         }
 #endif
-        const bool filtering = library_search_[0] != 0 || !library_series_.empty() || !hardware_chosen().empty();
-        drawer("##filter-drawer", Tr("Filter"), filter_open_, filtering && !filter_open_);
         if (filter_open_) {
             // The search (by name or series; Esc empties it)
             ImGui::SetCursorScreenPos(start + ImVec2(0, line_y));
@@ -6917,6 +7002,19 @@ void App::library_grid(float width) {
             } else if (library_series_ == kOtherSeries) {
                 library_series_.clear();
             }
+            // Sort: the collection's order (each series together), by name, by when they came out, by when last played
+            static const char* const kSorts[][2] = {{"", "Series"}, {"name", "Name"}, {"released", "Release date"}, {"newest", "Newest first"},
+                                                    {"played", "Last played"}};
+            const std::string sort = prefs_.get("games", "library_sort");
+            heading("SORT");
+            for (const auto& one : kSorts) {
+                ImGui::PushID(one[0]);
+                if (pill("##sort", Tr(one[1]), sort == one[0])) {
+                    prefs_.set("games", "library_sort", one[0]);
+                    prefs_.save();
+                }
+                ImGui::PopID();
+            }
             line_y += px(48);
         }
         ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + line_y + px(6)));
@@ -6965,6 +7063,7 @@ void App::library_grid(float width) {
             return;
         }
     }
+    library_sort(games);
     if (picked_game_ >= slots_.size() || std::find(games.begin(), games.end(), picked_game_) == games.end()) {
         picked_game_ = games.front();
     }
