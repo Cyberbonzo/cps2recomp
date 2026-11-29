@@ -1147,7 +1147,7 @@ Menu::Chosen Menu::ButtonsTabbed(unsigned pressed) {
 }
 
 namespace {
-    enum { kHitBar, kHitTab, kHitTabPrev, kHitTabNext, kHitRow, kHitPrev, kHitNext, kHitChoice, kHitList };
+    enum { kHitBar, kHitTab, kHitTabPrev, kHitTabNext, kHitRow, kHitPrev, kHitNext, kHitChoice, kHitList, kHitSlotPrev, kHitSlotNext };
 } // namespace
 
 Menu::Chosen Menu::MouseTabbed(MenuMouse what, float x, float y) {
@@ -1193,6 +1193,16 @@ Menu::Chosen Menu::MouseTabbed(MenuMouse what, float x, float y) {
             return {};
         }
         return click ? ButtonsTabbed(kMenuConfirm) : Chosen{};
+    case kHitSlotPrev:
+    case kHitSlotNext:
+        // (the slot's own buttons: the slot before, the next)
+        m_zone = kZoneBar;
+        m_barAt = over->index;
+        m_armed = -1;
+        if (click) {
+            SetSlot(m_slot + (over->what == kHitSlotNext ? 1 : -1));
+        }
+        return {};
     case kHitTab:
         if (click) {
             ShowTab(over->index);
@@ -1455,7 +1465,7 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
             case kRowResume: return words(Tr("Resume"));
             case kRowSave: return words(shortly ? Tr("Save") : Tr("Save state"));
             case kRowLoad: return words(shortly ? Tr("Load") : Tr("Load state"));
-            case kRowSlot: return crt || shortly ? "<" + std::to_string(m_slot) + ">" : std::string(Tr("Slot")) + "  < " + std::to_string(m_slot) + " >";
+            case kRowSlot: return crt || shortly ? "< " + std::to_string(m_slot) + " >" : std::string(Tr("Slot")) + "  < " + std::to_string(m_slot) + " >";
             case kRowReset: return words(shortly ? Tr("Reset") : Tr("Reset game"));
             case kRowQuit: return words(shortly ? Tr("Quit") : Tr("Quit game"));
             case kRowMute: return words(std::string(Tr("Mute")) + " " + Tr(m_config.muted() ? "On" : "Off"));
@@ -1555,8 +1565,35 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
             if (resume && crt && !focused && !armed) {
                 ink = look.accent;
             }
-            type.Draw(ix + itemPad, middle(iy, itemHeight, dot), dot, ink, label2(item));
+            const std::string text = label2(item);
+            // (the slot's < and >: buttons of their own, the slot before and the next)
+            float arrowAt[2] = {-1, -1};
+            const float arrowWidth = type.Width("<", dot), arrowPad = crt ? u : 5 * u;
+            if (item.kind == kRowSlot) {
+                const size_t at[2] = {text.find('<'), text.rfind('>')};
+                for (int a = 0; a < 2; a++) {
+                    if (at[a] == std::string::npos) {
+                        continue;
+                    }
+                    arrowAt[a] = std::round(ix + itemPad + type.Width(text.substr(0, at[a]), dot));
+                    const float bx = arrowAt[a] - arrowPad, by = iy + (crt ? u : 6 * u), bw = arrowWidth + 2 * arrowPad, bh = itemHeight - (crt ? 2 * u : 12 * u);
+                    const Color box = fill.a ? Color{255, 255, 255, 40} : Color{48, 58, 74, 255};
+                    if (crt) {
+                        canvas.Fill(bx, by, bw, bh, box);
+                    } else {
+                        FillRound(canvas, bx, by, bw, bh, 6 * u, box);
+                    }
+                }
+            }
+            type.Draw(ix + itemPad, middle(iy, itemHeight, dot), dot, ink, text);
             m_hits.push_back({kHitBar, static_cast<int>(i), ix, iy, w[i], itemHeight});
+            for (int a = 0; a < 2; a++) {
+                if (arrowAt[a] >= 0) {
+                    // (a little wider than the box: easy to hit)
+                    m_hits.push_back({a ? kHitSlotNext : kHitSlotPrev, static_cast<int>(i), arrowAt[a] - arrowPad - 3 * u, iy,
+                                      arrowWidth + 2 * arrowPad + 6 * u, itemHeight});
+                }
+            }
         }
         if (!crt) {
             canvas.Fill(px, y + h - 1, pw, std::max(1.0f, std::round(u)), look.line);
