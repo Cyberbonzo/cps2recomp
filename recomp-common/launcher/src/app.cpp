@@ -4483,6 +4483,11 @@ void App::find_card(float width) {
 
 void App::library_page(float width) {
     if (tabbed()) {
+#ifdef LAUNCHER_UPDATE_REPO
+        // (above the games, new version or not, as the Sidebar layout's Games page has it: the version, Check now,
+        // Update when there is one)
+        update_card(std::min(width, px(kContentMaxWidth)), true, true);
+#endif
         library_grid(width);
         return;
     }
@@ -6763,7 +6768,7 @@ std::vector<size_t> App::mods_in_library(size_t which) const {
 void App::library_grid(float width) {
     const ui::Palette& p = ui::palette();
     ImDrawList* list = ImGui::GetWindowDrawList();
-    // Above the grid: a new version, the links, then the filters (search; every board's games or one's; only those set up;
+    // Above the grid (below the update card, library_page): the links, then the filters (search; every board's games or one's; only those set up;
     // a series, or Other: the games in none of those)
     {
         const ImVec2 start = ImGui::GetCursorScreenPos();
@@ -6802,22 +6807,6 @@ void App::library_grid(float width) {
             ui::text(label, Font::Semibold, ui::size::kSmall, p.secondary);
             line_x = px(78);
         };
-#ifdef LAUNCHER_UPDATE_REPO
-        // A new version: a notice that leads to the update card, on the Settings tab
-        if (update_news()) {
-            const launcher::Updater::Status status = updater_->status();
-            const std::string text = status.state == launcher::Updater::State::Installed ? TrFormat("Version {}, installed: see Settings", {status.version})
-                                                                                          : TrFormat("Version {} is out: update in Settings", {status.version});
-            if (pill("##update", text, true)) {
-                for (int i = 0; i < tab_count(); i++) {
-                    if (port_page(i) < 0 && own_page(i) == Page::Features) {
-                        page_ = i;
-                    }
-                }
-            }
-            newline();
-        }
-#endif
         if (collection_ && (collection_->community_url || collection_->repo_url)) {
             ImGui::SetCursorScreenPos(start + ImVec2(0, line_y));
             library_links(width);
