@@ -67,8 +67,10 @@ void ObjectEdges(HookFn fn, std::initializer_list<uint32_t> addresses) {
 
 // Retain the board's character margin, reaction to collisions, depth limits
 // and special moves. Only change the two horizontal bounds.
+// (In step 0x0C too: the board runs this clamp there, and a player standing in an added strip
+// when that step begins would be pulled back inside the 4:3 bounds.)
 bool PlayerBounds(M68K &cpu) {
-    if (!FeatureOn("widescreen") || Ram16(kStep) != kStepPlay) return false;
+    if (!WideStage()) return false;
     const uint32_t player = cpu.a[6] & 0xffffff;
     const int x = static_cast<int16_t>(Ram16(player + 0x20) - Ram16(kCameraX));
     const int bound = std::clamp(x, 32 - kSide - cameraShift, Video::kWidth - 32 + kSide - cameraShift);
@@ -80,14 +82,14 @@ bool PlayerBounds(M68K &cpu) {
     }
     return true;
 }
-// The barrel round uses a sight actor with its own clamp. Its world position
-// also drives hit detection, so move the sight itself out to the visible edges.
+// The barrel round uses a sight actor with its own clamp (world X 0150-02B0, which keeps
+// the sight a little inside the 4:3 view). Its world position also drives hit detection,
+// so widen that clamp by the added strips and keep its margin.
 bool BonusSightBounds(M68K &cpu) {
     if (!WideStage() || Ram8(kStage) != 7) return false;
     const uint32_t position = (cpu.a[6] + 0x20) & 0xffffff;
     const int x = static_cast<int16_t>(Ram16(position));
-    const int left = static_cast<int16_t>(Ram16(kCameraX)) - kSide - cameraShift;
-    const int bound = std::clamp(x, left, left + Video::kWidth + 2 * kSide - 1);
+    const int bound = std::clamp(x, 0x150 - kSide - cameraShift, 0x2B0 + kSide - cameraShift);
     if (bound != x) SetRam16(position, static_cast<uint16_t>(bound));
     cpu.pc = 0x02654E; // retain the original vertical clamp
     return true;
