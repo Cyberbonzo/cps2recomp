@@ -26,6 +26,7 @@
 #include "launcher.h"
 #include "online.h"
 #include "own_shaders.h"
+#include "pad_setup.h"
 #include "settings.h"
 #ifdef LAUNCHER_UPDATE_REPO
 #include "update.h"
@@ -152,6 +153,9 @@ private:
     void library_pane(size_t which, float width, float height);
     void open_details(size_t which);
     SDL_Texture* tile_picture(size_t which, int& w, int& h);
+    SDL_Texture* icon_texture();  // (Description::icon_png, made once; nullptr: none)
+    SDL_Texture* icon_ = nullptr;
+    bool icon_tried_ = false;
     bool in_launcher(const recomp::FeatureInfo& info) const;
     void board_card(size_t which, float width);
     void controller_features_card(float width);
@@ -245,6 +249,10 @@ private:
     // Display switches (launcher.ini, [video]).
     bool toggle_on(const Slot& slot, const launcher::Toggle& toggle) const;
     void set_toggle(Slot& slot, const launcher::Toggle& toggle, bool on);
+    // (a collection's: Toggle::global)
+    std::vector<std::pair<size_t, const launcher::Toggle*>> global_toggles() const;  // (each by the first game that has it)
+    void global_display_card(float width);
+    void migrate_global_display();
 
     // Features (settings.h: the rules the game follows too).
     void load_features(Slot& slot);
@@ -312,7 +320,7 @@ private:
     std::vector<std::string> host_arguments(const launcher::Online& online) const;
     // Join's: the match (a code or an address), and the player's name, which the game shows the other player
     std::vector<std::string> join_arguments(const launcher::Online& online, const std::string& match, bool watching = false) const;
-    void arcade_row(float width, const launcher::Online& online);
+    void arcade_row(float width, const launcher::Online& online, bool first = false);
     // The input delay the player chose for the matches they host (`delay_argument`), added to Host's and Invite's
     void delay_arguments(std::vector<std::string>& args, const launcher::Online& online) const;
     // The player's Allow spectators and Input delay: as chosen, or the game's defaults (Online::spectators_default,
@@ -494,6 +502,7 @@ private:
     bool room_in_ = false;
     bool room_lists_ = true; // (the check-in brings the Online page's lobby list too: until a service answers without it)
     std::vector<std::string> room_answered_;
+    std::vector<std::string> room_chimed_;  // (the invitations that have been chimed for)
 #ifdef LAUNCHER_UPDATE_REPO
     std::unique_ptr<launcher::Updater> updater_;
     bool relaunched_ = false;  // (the new version has been started: this one quits)
@@ -503,6 +512,19 @@ private:
     Uint64 test_back_since_ = 0;      // when the tested gamepad's B went down (held a second: the test stops)
     bool test_shown_ = false;         // the Controllers page drew the test in the last frame
     void pad_test_frame();
+    // "Set up buttons": a controller's directions and buttons pressed one by one (pad_setup.h), kept for every game
+    recomp::PadCapture pad_setup_;
+    bool pad_setup_on_ = false;
+    bool pad_setup_shown_ = false;    // the Controllers page drew the setup in the last frame
+    Uint64 pad_setup_since_ = 0;      // when the step began (ten seconds with nothing pressed skips it)
+    std::string pad_setup_note_;      // what the last setup did, shown by its row
+    SDL_JoystickID pad_setup_note_pad_ = 0;
+    std::map<std::string, std::string> pad_defaults_;  // a controller's mapping as it was before a setup (by GUID), to go back to
+    void begin_pad_setup(SDL_JoystickID id);
+    void end_pad_setup(bool save);
+    void reset_pad_setup(SDL_JoystickID id);
+    bool pad_setup_event(const SDL_Event& event);
+    bool has_saved_pad_mapping(SDL_JoystickID id) const;
     recomp::PadChoices pad_choices_;  // which gamepad is which player's ([controllers]: every game's settings.ini)
     void choose_pad_player(const std::string& identity, int player);
     recomp::Bindings bindings_{};  // (a collection's are every game's)
