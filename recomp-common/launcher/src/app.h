@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <future>
 #include <memory>
+#include <condition_variable>
 #include <mutex>
 #include <map>
 #include <string>
@@ -233,7 +234,8 @@ private:
 
     // Game file.
     void choose_game_file(size_t which);
-    void use_game_file(size_t which, const std::string& path);
+    // (`starting`: the launcher's start: checked behind the window, whatever check_on_thread says)
+    void use_game_file(size_t which, const std::string& path, bool starting = false);
     void clear_game_file(size_t which);
     // A file the folder the download was unpacked to had for a game, its check already done: its file, unless the
     // player chose one meanwhile, or the game's is usable (Description::find_beside)
@@ -259,6 +261,12 @@ private:
 
     // Features (settings.h: the rules the game follows too).
     void load_features(Slot& slot);
+    std::vector<std::string> feature_lists_;  // (each game's --list-features output, made at once at the start)
+    // (the start's checks: this many at once; Loading games… until all are done)
+    std::mutex start_gate_;
+    std::condition_variable start_free_;
+    int start_checks_ = 4;
+    bool loading_games_ = true;
     void find_shared();
     void give_shared();  // (a game new to the collection: what the others have of a shared feature)
     void set_preset(const std::string& preset);
@@ -422,7 +430,9 @@ private:
     // The Library's drawers: closed when the launcher opens; Update opens by itself once, when a new version is found
     bool update_open_ = false, update_opened_ = false, filter_open_ = false;
     float library_links_width() const;
-    void library_sort(std::vector<size_t>& games);  // (the Filter & Sort drawer's order)
+    void library_sort(std::vector<size_t>& games);
+    std::string library_sort_by() const;  // ("" the collection's order, "name", "played")
+    bool library_sort_down() const;       // (the other way: Z to A, latest played first)  // (the Filter & Sort drawer's order)
     std::map<std::string, long long> played_;      // (a game's id: its log's time, for Last played; 0: never played)
     double played_checked_ = 0;
     std::string library_series_;  // (a series' name, kOtherSeries, or empty: every game)
