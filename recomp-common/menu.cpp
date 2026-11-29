@@ -271,8 +271,31 @@ void Menu::EndConfirm() {
     Fill();
 }
 
+std::string Menu::Step(size_t feature, int direction) {
+    if (feature >= m_config.features.size() || !m_config.setValue) {
+        return "";
+    }
+    const MenuFeature &f = m_config.features[feature];
+    const int value = m_config.value ? m_config.value(feature) : 0;
+    int to = value ? 0 : 1;
+    if (!f.choices.empty()) {
+        const int choices = static_cast<int>(f.choices.size());
+        const int now = std::clamp(value, 0, choices - 1);
+        to = now;
+        do { // (around, to the next one offered)
+            to = ((to + (direction < 0 ? -1 : 1)) % choices + choices) % choices;
+        } while (to != now && to != 0 && m_config.offered && !m_config.offered(feature, to));
+    }
+    m_config.setValue(feature, to);
+    const int now = m_config.value ? m_config.value(feature) : to;
+    const std::string said = f.choices.empty() ? Tr(now ? "On" : "Off")
+                                               : Tr(f.choices[static_cast<size_t>(std::clamp(now, 0, static_cast<int>(f.choices.size()) - 1))]);
+    return std::string(Tr(f.title)) + ": " + said;
+}
+
 void Menu::Open() {
     m_note.clear();
+    m_listen = -1;
     m_confirm = false; // (asked again each time: never left open across a close)
     Fill(); // (on the page, and the row, it was closed on)
     m_open = true;
@@ -931,8 +954,56 @@ void Menu::ShowTab(int tab) {
     Fill();
 }
 
+namespace {
+    // An icon drawn at size x size, each pixel the average of those of the icon's it covers (a big icon drawn small
+    // stays smooth), over what is there by its alpha
+    void DrawIcon(const Canvas &canvas, const MenuIcon &icon, float x, float y, float size) {
+        // (inside size x size, its own shape kept, in the middle)
+        const float scale = size / std::max(icon.width, icon.height);
+        const int nw = std::max(1, static_cast<int>(std::round(icon.width * scale))), nh = std::max(1, static_cast<int>(std::round(icon.height * scale)));
+        x += std::round((size - nw) / 2);
+        y += std::round((size - nh) / 2);
+        for (int py = 0; py < nh; py++) {
+            const int ty = static_cast<int>(y) + py;
+            if (ty < 0 || ty >= canvas.height) {
+                continue;
+            }
+            const int sy0 = py * icon.height / nh, sy1 = std::max(sy0 + 1, (py + 1) * icon.height / nh);
+            for (int px = 0; px < nw; px++) {
+                const int tx = static_cast<int>(x) + px;
+                if (tx < 0 || tx >= canvas.width) {
+                    continue;
+                }
+                const int sx0 = px * icon.width / nw, sx1 = std::max(sx0 + 1, (px + 1) * icon.width / nw);
+                uint64_t r = 0, g = 0, b = 0, a = 0, count = 0;
+                for (int sy = sy0; sy < sy1; sy++) {
+                    for (int sx = sx0; sx < sx1; sx++) {
+                        const uint32_t c = icon.pixels[static_cast<size_t>(sy) * icon.width + sx];
+                        const uint32_t ca = c >> 24;
+                        r += (c & 0xFF) * ca;
+                        g += ((c >> 8) & 0xFF) * ca;
+                        b += ((c >> 16) & 0xFF) * ca;
+                        a += ca;
+                        count++;
+                    }
+                }
+                if (!a) {
+                    continue;
+                }
+                const uint32_t alpha = static_cast<uint32_t>(a / count);
+                const uint32_t cr = static_cast<uint32_t>(r / a), cg = static_cast<uint32_t>(g / a), cb = static_cast<uint32_t>(b / a);
+                uint32_t &under = canvas.pixels[static_cast<size_t>(ty) * canvas.width + tx];
+                const uint32_t ur = ((under & 0xFF) * (255 - alpha) + cr * alpha) / 255;
+                const uint32_t ug = (((under >> 8) & 0xFF) * (255 - alpha) + cg * alpha) / 255;
+                const uint32_t ub = (((under >> 16) & 0xFF) * (255 - alpha) + cb * alpha) / 255;
+                under = 0xFF000000u | (ub << 16) | (ug << 8) | ur;
+            }
+        }
+    }
+} // namespace
+
 Menu::Chosen Menu::ButtonsTabbed(unsigned pressed) {
-    if (!m_open || !pressed) {
+    if (!m_open || !pressed || m_listen >= 0) {
         return {};
     }
     m_note.clear();
@@ -1038,6 +1109,14 @@ Menu::Chosen Menu::ButtonsTabbed(unsigned pressed) {
             m_config.setMuted(on);
             return {};
         }
+    }
+    if ((pressed & kMenuHotkey) && m_config.hotkey && m_zone == kZoneRows && !m_rows.empty()) {
+        const Row &row = m_rows[static_cast<size_t>(m_selected)];
+        if (row.kind == kRowFeature) {
+            m_listen = static_cast<int>(row.index);
+            m_listenNote.clear();
+        }
+        return {};
     }
     if (pressed & kMenuDefault) {
         const Row &row = m_rows[static_cast<size_t>(m_selected)];
@@ -1251,8 +1330,9 @@ namespace {
         Color shade, panel, strip, line, textColor, dim, accent, onAccent, value, changed, danger, dangerFill, focusFill, pane;
     };
 
-    Look WindowLook(int height) {
-        const float u = std::max(height / 720.0f, 0.5f);
+    Look WindowLook(int width, int height) {
+        // (as the height allows, and no larger than a narrow width allows: a stood-up picture's narrow one)
+        const float u = std::max(std::min(height / 720.0f, width / 800.0f), 0.5f);
         Look look{};
         look.crt = false;
         look.u = u;
@@ -1280,9 +1360,10 @@ namespace {
         return look;
     }
 
-    Look CrtLook(int height) {
-        // (whole board pixels: a 224 or 240 line screen has 1, a picture made twice the board's 2)
-        const float u = std::max(1.0f, std::floor(height / 224.0f));
+    Look CrtLook(int width, int height) {
+        // (whole board pixels: a 224 or 240 line screen has 1, a picture made twice the board's 2; a stood-up
+        // picture's narrow width counts too)
+        const float u = std::max(1.0f, std::floor(std::min(height / 224.0f, width / 288.0f)));
         Look look{};
         look.crt = true;
         look.u = u;
@@ -1314,7 +1395,7 @@ namespace {
 void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
     m_hits.clear();
     const Canvas canvas{pixels, width, height};
-    const Look look = m_compact ? CrtLook(height) : WindowLook(height);
+    const Look look = m_compact ? CrtLook(width, height) : WindowLook(width, height);
     const Type type{canvas, m_compact ? nullptr : m_font};
     const float u = look.u;
     const bool crt = look.crt;
@@ -1364,36 +1445,53 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
             default: return "";
             }
         };
-        const float itemPad = crt ? 3 * u : 14 * u, gap = crt ? 4 * u : 4 * u, edge = crt ? 2 * u : 10 * u;
-        const float itemHeight = crt ? h - 2 * u : 42 * u;
-        const auto widths = [&](bool shortly) {
-            std::vector<float> w;
-            for (const BarItem &item : m_bar) {
-                w.push_back(type.Width(label(item, shortly), look.dot) + 2 * itemPad);
-            }
-            return w;
-        };
+        // (the port's icon at the row's left, as tall as the row's items)
+        const bool hasIcon = m_config.icon.width > 0 && m_config.icon.height > 0 &&
+                             m_config.icon.pixels.size() >= static_cast<size_t>(m_config.icon.width) * m_config.icon.height;
+        const float iconSize = crt ? std::round(h - 3 * u) : std::round(36 * u);
+        float iconRoom = hasIcon ? iconSize + (crt ? 3 * u : 10 * u) : 0;
+        // (as roomy as fits: the long words, then the short, then tighter, then Back as "<", the smaller letters, and
+        // at the last hardly any room between)
+        int tight = 0;
+        float itemPad = 0, gap = 0, edge = 0, dot = look.dot;
         bool shortly = false;
-        std::vector<float> w = widths(false);
-        float total = 0;
-        for (float one : w) {
-            total += one + gap;
+        std::vector<float> w;
+        const auto label2 = [&](const BarItem &item) {
+            return tight >= 3 && item.kind == kRowBack ? std::string("<") : label(item, shortly);
+        };
+        for (tight = 0; tight <= 5; tight++) {
+            shortly = tight >= 1;
+            itemPad = crt ? (tight >= 2 ? u : 3 * u) : (tight >= 5 ? 2 * u : tight >= 2 ? 7 * u : 14 * u);
+            gap = crt ? (tight >= 5 ? u : tight >= 2 ? 2 * u : 4 * u) : (tight >= 5 ? 2 * u : 4 * u);
+            edge = crt ? (tight >= 2 ? u : 2 * u) : (tight >= 5 ? 2 * u : tight >= 2 ? 4 * u : 10 * u);
+            dot = tight >= 4 ? std::max(1.0f, std::round(crt ? u : look.dot * 2 / 3)) : look.dot;
+            w.clear();
+            float total = 0;
+            for (const BarItem &item : m_bar) {
+                w.push_back(type.Width(label2(item), dot) + 2 * itemPad);
+                total += w.back() + gap;
+            }
+            iconRoom = hasIcon && tight < 5 ? iconSize + (crt ? 3 * u : 10 * u) : 0; // (at the last, no icon)
+            if (total + 2 * edge + iconRoom + (crt || tight >= 1 ? 0 : 40 * u) <= pw) {
+                break;
+            }
         }
-        if (total + 2 * edge + (crt ? 0 : 40 * u) > pw) {
-            shortly = true;
-            w = widths(true);
+        tight = std::min(tight, 5);
+        if (iconRoom > 0) {
+            DrawIcon(canvas, m_config.icon, std::round(px + (crt ? 2 * u : 10 * u)), std::round(y + (h - iconSize) / 2), iconSize);
         }
+        const float itemHeight = crt ? h - 2 * u : 42 * u;
         float middleWidth = 0;
         for (size_t i = 1; i + 1 < m_bar.size(); i++) {
             middleWidth += w[i] + (i + 2 < m_bar.size() ? gap : 0);
         }
-        const float left = px + edge + w.front(), right = px + pw - edge - w.back();
+        const float left = px + edge + iconRoom + w.front(), right = px + pw - edge - w.back();
         float mx = std::round(left + std::max((right - left - middleWidth) / 2, gap));
         for (size_t i = 0; i < m_bar.size(); i++) {
             const BarItem &item = m_bar[i];
             float ix;
             if (i == 0) {
-                ix = px + edge;
+                ix = px + edge + iconRoom;
             } else if (i + 1 == m_bar.size()) {
                 ix = px + pw - edge - w[i];
             } else {
@@ -1435,7 +1533,7 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
             if (resume && crt && !focused && !armed) {
                 ink = look.accent;
             }
-            type.Draw(ix + itemPad, middle(iy, itemHeight, look.dot), look.dot, ink, label(item, shortly));
+            type.Draw(ix + itemPad, middle(iy, itemHeight, dot), dot, ink, label2(item));
             m_hits.push_back({kHitBar, static_cast<int>(i), ix, iy, w[i], itemHeight});
         }
         if (!crt) {
@@ -1708,6 +1806,23 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
                 m_hits.push_back({kHitNext, i, nextX - 4 * u, y, arrowWidth + 10 * u, h});
             }
         }
+        if (isFeature && m_config.hotkey) {
+            // (its hotkey, in a box before the value)
+            const std::string key = m_config.hotkey(row.index);
+            if (!key.empty()) {
+                const std::string shown = crt ? "[" + Capitals(key) + "]" : key;
+                const float kw = type.Width(shown, look.small) + (crt ? 0 : 12) * u, kh = 20 * u;
+                const float kx = valueLeft - (crt ? 6 : 12) * u - kw, ky = std::round(y + (h - kh) / 2);
+                const Color keyInk = focused && crt ? look.onAccent : look.dim;
+                if (crt) {
+                    type.Draw(kx, middle(y, h, look.small), look.small, keyInk, shown);
+                } else {
+                    FillRound(canvas, kx, ky, kw, kh, 5 * u, Color{30, 37, 49, 255});
+                    type.Draw(kx + 6 * u, middle(ky, kh, look.small), look.small, keyInk, shown);
+                }
+                valueLeft = kx;
+            }
+        }
         type.Draw(tx, ty, look.dot, ink, type.Fit(rowTitle, look.dot, valueLeft - tx - 8 * u));
         y += h;
     }
@@ -1811,6 +1926,16 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
         if (!crt && type.Width(hint, look.small) + 44 * u > pw) {
             hint = i18n::TrFormat("{}: tab   {}: back   {}: close", {Tr(m_config.tabsName), Tr(m_config.backName), Tr(m_config.closeName)});
         }
+        // (on a feature's row, with hotkeys: the button that gives it one, when there is room)
+        if (m_config.hotkey && m_zone == kZoneRows && !m_rows.empty() && m_rows[static_cast<size_t>(m_selected)].kind == kRowFeature) {
+            const std::string more = (crt ? std::string("   ") + Capitals(i18n::TrFormat("{}: hotkey", {Tr(m_config.hotkeyName)}))
+                                          : i18n::TrFormat("{}: tab   {}: back   {}: hotkey",
+                                                           {Tr(m_config.tabsName), Tr(m_config.backName), Tr(m_config.hotkeyName)}));
+            const std::string with = crt ? hint + more : more;
+            if (type.Width(with, look.small) + (crt ? 82 : 184) * u <= pw) {
+                hint = with;
+            }
+        }
         const float legendRoom = crt ? 70 * u : 140 * u;
         const bool legend = type.Width(hint, look.small) + legendRoom + (crt ? 12 : 44) * u <= pw;
         type.Draw(px + (crt ? 6 : 22) * u, middle(fy, h, look.small), look.small, look.dim,
@@ -1826,6 +1951,38 @@ void Menu::DrawTabbed(uint32_t *pixels, int width, int height) const {
             FillRound(canvas, lx - 15 * u, std::round(fy + h / 2 - 4 * u), 8 * u, 8 * u, 4 * u, look.changed);
             type.Draw(lx, middle(fy, h, look.small), look.small, look.dim, legend);
         }
+    }
+
+    // Asking for a hotkey: a box over the rest
+    if (m_listen >= 0 && static_cast<size_t>(m_listen) < m_config.features.size()) {
+        canvas.Fill(px, py, pw, ph, crt ? Color{0, 0, 0, 150} : Color{7, 9, 12, 190});
+        const std::string asked = words(i18n::TrFormat("Press a key or button for {}", {Tr(m_config.features[static_cast<size_t>(m_listen)].title)}));
+        const std::string how = words(Tr("Esc: cancel   Backspace: no hotkey"));
+        const std::string note = words(Tr(m_listenNote));
+        const float boxWidth = std::min(pw - (crt ? 8 : 40) * u, std::max(type.Width(asked, look.dot), type.Width(how, look.small)) + (crt ? 16 : 64) * u);
+        const std::vector<std::string> lines = type.Wrap(asked, look.dot, boxWidth - (crt ? 8 : 40) * u);
+        const float lineHeight = text::kLineHeight * look.dot;
+        const float boxHeight = lines.size() * lineHeight + (crt ? 22 : 64) * u + (note.empty() ? 0 : (crt ? 10 : 26) * u);
+        const float bx = std::round(px + (pw - boxWidth) / 2), by = std::round(py + (ph - boxHeight) / 2);
+        if (crt) {
+            canvas.Fill(bx, by, boxWidth, boxHeight, look.strip);
+            Ring(canvas, bx, by, boxWidth, boxHeight, u, look.accent);
+        } else {
+            FillRound(canvas, bx, by, boxWidth, boxHeight, 14 * u, look.panel);
+            Ring(canvas, bx, by, boxWidth, boxHeight, std::max(1.0f, std::round(2 * u)), look.accent);
+        }
+        float ly = by + (crt ? 6 : 22) * u;
+        for (const std::string &line : lines) {
+            type.Draw(std::round(bx + (boxWidth - type.Width(line, look.dot)) / 2), ly, look.dot, look.textColor, line);
+            ly += lineHeight;
+        }
+        if (!note.empty()) {
+            const std::string fit = type.Fit(note, look.small, boxWidth - (crt ? 8 : 40) * u);
+            type.Draw(std::round(bx + (boxWidth - type.Width(fit, look.small)) / 2), ly + (crt ? 2 : 6) * u, look.small, look.danger, fit);
+            ly += (crt ? 10 : 26) * u;
+        }
+        const std::string fit = type.Fit(how, look.small, boxWidth - (crt ? 8 : 40) * u);
+        type.Draw(std::round(bx + (boxWidth - type.Width(fit, look.small)) / 2), ly + (crt ? 4 : 12) * u, look.small, look.dim, fit);
     }
 }
 
