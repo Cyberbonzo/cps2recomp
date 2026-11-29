@@ -7,6 +7,38 @@
   Shift with a key goes back), and what it is now shows at the bottom. Keys and buttons that play the game, and the
   menu's own, can't be one; off during online play, where the match decides. Kept per game in settings.ini.
 - The menu on a stood-up (vertical) picture fits: its top row no longer runs into itself.
+- **Online modes start at once, with no Ready.** The host's Start begins Ball battle, the tag team battle or a training
+  session for both players straight away. To change their fighter, the other player opens their menu: the game pauses
+  for both, the host's screen says "Bob is changing their settings", and when the menu closes with a fighter changed
+  the mode starts again for both with it (closed with nothing changed, the game just goes on).
+- **The modes' own pages in the online menu.** The Online match page has a page for each mode, as on the Alternative
+  modes page offline: Ball battle, Tag team battle and Training mode, each with its Start and its options. The host
+  sets the options for both; the other player sees them, picks their own fighter, and has the page of the mode being
+  played. The host's changes while a mode is played reach both machines on the same frame.
+- **The host drives online training.** Every Training mode option is the host's on both screens, hit boxes, frame data,
+  the frame meter, the input display and the readouts as well as the refills and fixed damage, and the host changes
+  them while playing. Before, each player had their own display aids, so the other player saw no hit boxes unless they
+  had turned them on themselves.
+- **A Network stats page in the online menu**: the network readout, Ping, Show direct link RTT, the input delay readout
+  and Input during network waits, out of the Online match page's way. Keyboard only is no longer on the online menu
+  (it is a Game page setting, kept as set before the match).
+- **Online names always along the top.** The Names shown option is gone: each side's names and win streak are on one
+  line along the top of the picture, where they never cover the life bars. Hide names and Hide online win streak stay.
+  Both players need this version (online protocol 22).
+- **The fighters stay drawn all over the Ball battle's court in The World Warrior, Champion Edition and Hyper
+  Fighting (and its CSL editions).** These games run on the older CPS-1 board, which places its sprites across only 512
+  columns, but their courts were made as wide as the stages are drawn (up to 768). A fighter who walked out towards a
+  court's ends disappeared, or was drawn on the other player's side, and on some stages player 1 was hardly seen at
+  all, online and off. Their courts are now the widescreen picture, 512 columns, on every stage, where the board draws
+  everything.
+- **Full screen and Widescreen are set once, for every game.** They were on each game's own page, so a player set them
+  again for every game. They are now a Display card on the launcher's Games page, kept for all the games; a game that
+  has no widescreen ignores that switch. Each game starts as the Games page says, and `--fullscreen` / `--window` on the
+  command line still decide for a run. Widescreen switched in a game's own menu is kept there too. The first time, the
+  launcher takes the values of the game you played last that had them set, so what you had carries over. (A change to
+  recomp-common, which other launchers share: `Toggle::global`.)
+- **A chime when someone invites you.** The launcher plays a short two-tone chime when a player in the waiting room
+  invites you to a match, once for each invitation, and not while Muted is on.
 - **A new launcher, in the in-game menu's look**: tabs along the top (Library, Online, Settings, Controllers, Multi game;
   LB/RB go through them) and your games as a grid of pictures, each game's last screen when you quit it, with the one
   chosen beside them: Play, Host online, Full screen, Widescreen, and its own page. Finding your ROM sets, updates and
@@ -23,6 +55,11 @@
   game ask for a second press.
 - **A CRT look for the menu**: on an arcade monitor (or with Compact menu on), the menu is drawn at the board's own
   resolution in capitals, with a solid bar for the row chosen and one tab at a time, sharp on a 15 kHz screen.
+- **Less input lag with VSync on, full screen on Windows**: each frame's controls are read as late before the screen's
+  refresh that shows it as the port can (a frame delay, as on an arcade monitor), instead of just after the frame
+  before. The game keeps the board's pace and every frame goes up at the refresh it did; up to most of a refresh of
+  waiting is taken out of the controls' lag (at 120 and 144 Hz, less). The input lag readout's port time
+  now runs to that refresh.
 
 ## 1.6.0-beta.7
 
