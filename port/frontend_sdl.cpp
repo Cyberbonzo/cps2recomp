@@ -527,6 +527,12 @@ int RunWindowed(Port &port) {
     // (a touch screen's controls: touch.h)
     TouchControls touch;
     std::vector<uint32_t> touchPicture;
+    // (online in the window look: the menu over the game, which goes on, drawn at the screen's size on the overlay)
+    std::vector<uint32_t> onlineMenuPicture, onlineMenuWhite;
+    int onlineMenuWidth = 0, onlineMenuHeight = 0;
+    Uint64 onlineMenuNext = 0;
+    bool onlineMenuShown = false;
+    int touchKeptWidth = 0, touchKeptHeight = 0; // (the touch controls' picture's size, put back when the menu closes)
     // (the menu's Zoom row, as last seen: a change there is the camera's, and a zoom's press is the row's)
     int zoomRow = port.zoom.Choice();
     const double kFrameNs = 1e9 / Machine::kFramesPerSecond;
@@ -1092,13 +1098,49 @@ int RunWindowed(Port &port) {
         touch.Layout(width, height, where);
         int touchWidth = 0, touchHeight = 0;
         if (touch.TakePicture(touchPicture, touchWidth, touchHeight)) {
-            presenter.SetOverlay(touchPicture.empty() ? nullptr : touchPicture.data(), touchWidth, touchHeight);
+            touchKeptWidth = touchWidth;
+            touchKeptHeight = touchHeight;
+            if (!onlineMenuShown) {
+                presenter.SetOverlay(touchPicture.empty() ? nullptr : touchPicture.data(), touchWidth, touchHeight);
+            }
         }
 
-        if (port.menu.IsOpen() && port.net) {
-            // (online, the menu on the game's own picture, where it is shown: for the mouse, menu_sdl.h)
-            menuPlace = {where.x, where.y, where.w, where.h, turned ? +Video::kHeight : port.ShownWidth(),
-                         turned ? port.ShownWidth() : +Video::kHeight};
+        // (online, the game goes on under the menu. In the CRT look the menu is drawn on the game's own picture, at the
+        // board's size (Port::Overlays); in the window look over it, at the screen's size, on the overlay: drawn over
+        // black and over white, the two telling each pixel's alpha, a few times a second for what it shows that changes)
+        const bool onlineWindowMenu = port.net && port.menu.OnlineOpen() && !port.menu.Compact();
+        if (onlineWindowMenu) {
+            const float scale = std::min(1.0f, 1080.0f / static_cast<float>(std::max(1, height)));
+            const int ow = std::max(1, static_cast<int>(width * scale)), oh = std::max(1, static_cast<int>(height * scale));
+            const Uint64 now = SDL_GetTicksNS();
+            if (ow != onlineMenuWidth || oh != onlineMenuHeight || now >= onlineMenuNext || !onlineMenuShown) {
+                onlineMenuWidth = ow;
+                onlineMenuHeight = oh;
+                onlineMenuNext = now + 50'000'000;
+                const size_t count = static_cast<size_t>(ow) * oh;
+                onlineMenuPicture.assign(count, 0xFF000000u);
+                onlineMenuWhite.assign(count, 0xFFFFFFFFu);
+                port.menu.Draw(onlineMenuPicture.data(), ow, oh);
+                port.menu.Draw(onlineMenuWhite.data(), ow, oh);
+                for (size_t i = 0; i < count; i++) {
+                    const uint32_t black = onlineMenuPicture[i], white = onlineMenuWhite[i];
+                    const unsigned through = ((white >> 8) & 0xFF) - ((black >> 8) & 0xFF); // (how much of what is under shows)
+                    onlineMenuPicture[i] = (static_cast<uint32_t>(255 - std::min(255u, through)) << 24) | (black & 0x00FFFFFFu);
+                }
+                presenter.SetOverlay(onlineMenuPicture.data(), ow, oh);
+                onlineMenuShown = true;
+            }
+            menuPlace = {0, 0, static_cast<float>(width), static_cast<float>(height), ow, oh};
+        } else {
+            if (onlineMenuShown) {
+                onlineMenuShown = false;
+                presenter.SetOverlay(touchPicture.empty() ? nullptr : touchPicture.data(), touchKeptWidth, touchKeptHeight);
+            }
+            if (port.menu.IsOpen() && port.net) {
+                // (online, the menu on the game's own picture, where it is shown: for the mouse, menu_sdl.h)
+                menuPlace = {where.x, where.y, where.w, where.h, turned ? +Video::kHeight : port.ShownWidth(),
+                             turned ? port.ShownWidth() : +Video::kHeight};
+            }
         }
         // The CRT picture asked for in the menu: the menu closed, the grid in place of the game (which doesn't run)
         if (port.crtPictureAsked) {
