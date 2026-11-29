@@ -263,9 +263,13 @@ inline constexpr bool kBoardInSources = false;
 
 // Objects by what they are (object dumps through fights): 01 player 1, 02 player 2, 0A the shadows, 0C the bars, 0D the
 // score, the clock and the round's words, 0B, 0E and 0F the sparks of hits and what is thrown, 1A-1F the stage's pieces
+// (the fighters' sets are not only 01 and 02: a fighter's colours go by its place in the game's tables, and the Ball battle
+// had 02, 04, 07, 08 and 10 for player 1 and 01 and 05 for player 2. So the panel is told by its own sets, 00 (empty
+// entries), 0C and 0D, and everything below the stage's pieces that is not that is the fighters', their sparks and what
+// they throw: widescreen moves those with the view, and the picture without the panel (Port::Framed) keeps them)
 inline bool IsFighter(uint16_t attributes) {
     const unsigned set = attributes & 0x1F;
-    return set == 0x01 || set == 0x02;
+    return set != 0x00 && set != 0x0C && set != 0x0D && set < 0x1A;
 }
 inline bool IsStagePiece(uint16_t attributes) {
     return (attributes & 0x1F) >= 0x1A;

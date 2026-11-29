@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Street Fighter II (all five CPS-1 games): every fighter shows in the Endless battle, the Ring out, the Model viewer
+  and the Colour editor**, not only Ryu. A fighter is drawn in the colour set of its character, and the sets other than
+  01 and 02 were taken for the panel and left out; the Model viewer also took every set but 01 for another player's,
+  and put the second player where a CPS-1's 512 columns show it again.
 - **Online chat**: a long line goes on to the next instead of off the picture (4:3 above all), lines can be twice as
   long (120 letters), T (typing a line) shows the last eight said again for whoever looked away between rounds, and
   **Chat text** (the Online menu, Normal or Small) makes the letters smaller.

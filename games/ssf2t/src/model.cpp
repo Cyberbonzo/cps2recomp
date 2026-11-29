@@ -134,12 +134,20 @@ namespace {
     }
 
     // Objects by what they are: for the character's picture, player 1's own and what it throws; and for the picture as
-    // the board would show it, everything but the panel and the second player
+    // the board would show it, everything but the panel and the second player.
+    // Where a player has colour sets of its own (Super Turbo: 01-05 and 10-14) the sets say whose an object is. In the
+    // classic games a fighter's set goes by who it is (character + 1, and the colours' shift: family.h), so one number
+    // is no player's: every fighter's objects are the picture's (the second player is put away, off the picture, and
+    // never drawn), but the shadow and the sparks, which the model's own picture leaves out.
+    constexpr bool kSetsByPlayer = (kPlayerSets[0] & (kPlayerSets[0] - 1)) != 0;
     bool IsModel(uint32_t, uint16_t attributes) {
+        if (!kSetsByPlayer) {
+            return IsFighter(attributes) && !IsShadow(attributes) && (attributes & 0x1F) != family::kSparkSet;
+        }
         return ((kPlayerSets[0] >> (attributes & 0x1F)) & 1) != 0;
     }
     bool InAFight(uint32_t tile, uint16_t attributes) {
-        return !(ThePanel(tile, attributes) || ((kPlayerSets[1] >> (attributes & 0x1F)) & 1));
+        return !(ThePanel(tile, attributes) || (kSetsByPlayer && ((kPlayerSets[1] >> (attributes & 0x1F)) & 1)));
     }
 
     void StartModel(Machine &machine) {
@@ -159,6 +167,11 @@ namespace {
     // The second player out of the way, far off to the right (it is never drawn), and the camera on the first
     void PutAway() {
         SetRam16(Player(1) + kX, static_cast<uint16_t>(Ram16(Player(0) + kX) + 0x300));
+        if (!kSetsByPlayer) {
+            // (a classic game places objects across in 512 columns, so far to the right is the picture's left again:
+            // down below it, off the picture's bottom)
+            SetRam16(Player(1) + kY, static_cast<uint16_t>(Ram16(Player(0) + kY) - 0x100));
+        }
         modes::CameraAt().x = std::clamp(static_cast<int16_t>(Ram16(Player(0) + kX)) - 0xC0, kCameraLeft, kCameraRight);
     }
 } // namespace
