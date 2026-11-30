@@ -164,7 +164,7 @@ battle** and **Training mode**, each with its **Start** and its options. The hos
 player has the page of the mode being played, while it is played. On the Online match page too: the host's **Back to
 Versus** (while a mode is played) and **Swap sides**, either player's **Pick characters again**, a **Network stats**
 page (the network readout, Ping, Show direct link RTT, the input delay readout, Input during network waits), and
-Online HUD opacity, Hide names and Hide online win streak. Back goes to the menu's first page: the Online match page,
+Hide names and Hide online win streak. Back goes to the menu's first page: the Online match page,
 Mute, Resume and **Leave the match**. Watching, or waiting for a player, Esc only asks whether to leave.
 
 The host's menu open pauses the game for both players (in a game with Ball battle or the tag team battle; otherwise
@@ -295,9 +295,9 @@ and how many.
   see their host connection. The input delay can appear beside the ping ("DELAY 2"; "DELAY 0 (2)" when the other player's is not yours). Use **Online → Ping** and **Input delay**,
   or open the online match menu with Esc (its **Network stats** page) to change those readouts while playing. **Hide names** hides the names and streaks together. **Hide online win streak** leaves the names visible. In MVC the names sit below the helper count and the
   connection readouts sit above the TIME and Hyper gauges.
-  **Online HUD opacity** is available under Online and in the match menu. **Soft** is the default, **Faint** shows
-  more of the stage, and **High contrast** emphasizes labels. The choice applies to point markers, names, streaks,
-  the set score and network readings on your screen. The score strip fits the displayed text.
+  **Overlay opacity** is on the Display tab (and the launcher's Display settings). **Soft** is the default, **Faint** shows
+  more of the stage, and **High contrast** emphasizes labels. The choice applies to every overlay the port draws: point markers, names, streaks,
+  the set score, network readings and chat on your screen, and the training and mode readouts. The score strip fits the displayed text.
   Esc also shows every player the host's tag layout, whether Cross Fever is active and who controls each team's
   fighters during Duo. In 2 vs 1 or 1 vs 2 the solo player controls both teammates on their side.
   "WAITING FOR THE OTHER PLAYER" (PLAYERS, with more machines) shows if a game goes quiet for a moment, and **PRESS

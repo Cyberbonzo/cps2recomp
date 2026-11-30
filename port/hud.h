@@ -34,6 +34,6 @@ std::vector<HudPanel> HudPanels(int width, int height);
 // the turned one: Port::Shown). The scene export draws the hit boxes apart from the rest (port/scene.h).
 enum : unsigned { kHudHitBoxes = 1, kHudText = 2, kHudDrawnBoxes = 4, kHudBoxes = kHudHitBoxes | kHudDrawnBoxes };
 void DrawHud(uint32_t *pixels, int width, int height, std::vector<SDL_Rect> *panels = nullptr, unsigned parts = kHudBoxes | kHudText,
-             const HudOpacity *pointOpacity = nullptr);
+             const HudOpacity *opacity = nullptr);
 
 } // namespace port

@@ -64,8 +64,12 @@ static std::string SaidOfScene(const std::string &said) {
 namespace port {
 
 namespace {
-    // Persistent online labels keep brighter ink than their backplates on busy stages.
-    constexpr HudOpacity kOnlineHudOpacity[] = {{112, 232}, {64, 190}, {220, 255}};
+    // The Overlay opacity: everything the port draws over the picture (labels keep brighter ink than their backplates on
+    // busy stages)
+    constexpr HudOpacity kOverlayOpacity[] = {{112, 232}, {64, 190}, {220, 255}};
+    const HudOpacity &OverlayOpacity() {
+        return kOverlayOpacity[std::clamp(FeatureValue("overlay_opacity"), 0, 2)];
+    }
     constexpr HudOpacity kSpectatingOpacity = {48, 110}; // (the spectator's label: there, but out of the way)
     // The modes played online (battle::StartOnline; 3 the training session, session::StartSession), by number, and
     // their pages' names
@@ -665,6 +669,12 @@ void RegisterPortFeatures() {
                                       "W, or a touch screen's Zoom button (both).",
                                       kFeatureSession, {"Off", "Player 1", "Player 2", "Both fighters", "By distance"}});
     }
+    TheGame().features.push_back({"overlay_opacity", "Display", "Overlay opacity",
+                                  "How solid everything the port draws over the game's picture is: the online names, streak, score "
+                                  "and readings, the training readouts and boxes, and the modes' counters and labels (Survival, "
+                                  "Ring out, Endless, Ball battle, Tag team and the rest). Soft is the default, Faint shows more of "
+                                  "the picture, High contrast the most solid. The game's own graphics and the menu are as they are.",
+                                  0, {"Soft", "Faint", "High contrast"}});
     TheGame().features.push_back({"input_lag", "Display", "Input lag readout",
                                   "At the bottom of the picture: how many frames the game itself takes to show a press (found in a "
                                   "fight, by running the next frames with and without one), online the match's input delay, what "
@@ -675,9 +685,6 @@ void RegisterPortFeatures() {
     TheGame().features.push_back({"online_ping", "Online", "Ping",
                                   "The host sees its highest estimated ping to a guest. A guest sees the estimate to the farthest player through the host.",
                                   kFeatureEnhanced});
-    TheGame().features.push_back({"online_hud_opacity", "Online", "Online HUD opacity",
-                                  "Fade the names, point markers, streak, set score and network readings on your screen.",
-                                  0, {"Soft", "Faint", "High contrast"}});
     TheGame().features.push_back({"online_stats", "Online", "Network stats",
                                   "During an online match, in small letters at the top right of the picture: the ping and its "
                                   "jitter (how much it wavers), each player's input delay and run-ahead, and the rollbacks of the "
@@ -1828,7 +1835,7 @@ void Port::Shown(std::vector<uint32_t> &pixels, std::vector<SDL_Rect> *panels, b
     std::vector<uint32_t> upright;
     const unsigned boxParts = boxes ? +port::kHudBoxes : 0u;
     if (turned) {
-        DrawHud(pixels.data(), across, Video::kHeight, nullptr, boxParts);
+        DrawHud(pixels.data(), across, Video::kHeight, nullptr, boxParts, &OverlayOpacity());
         port::TurnPicture(pixels.data(), across, upright);
     }
     uint32_t *const px = turned ? upright.data() : pixels.data();
@@ -1846,12 +1853,12 @@ void Port::Shown(std::vector<uint32_t> &pixels, std::vector<SDL_Rect> *panels, b
 
 void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, bool notices, unsigned hudParts, bool waiting) const {
     const bool liveOnline = net && !connecting;
-    const HudOpacity &onlineOpacity = kOnlineHudOpacity[liveOnline ? std::clamp(FeatureValue("online_hud_opacity"), 0, 2) : 0];
-    DrawHud(px, W, H, panels, hudParts, liveOnline ? &onlineOpacity : nullptr);
+    const HudOpacity &onlineOpacity = OverlayOpacity(); // (the name is from when it was online's alone)
+    DrawHud(px, W, H, panels, hudParts, &onlineOpacity);
     const int bottomInset = liveOnline ? TheGame().onlineBottomInset : 0;
     // A line above the native gauges, in the middle (up pixels higher).
     // (small: the smaller font, kSmallFont, in a lower box at the bottom of the line's place)
-    auto status = [&](const char *text, int up, HudOpacity opacity = {220, 255}, bool small = false) {
+    auto status = [&](const char *text, int up, HudOpacity opacity = OverlayOpacity(), bool small = false) {
         if (!notices) {
             return; // (a video's picture: Port::VideoFrame)
         }
@@ -1896,7 +1903,7 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
     // above, until this side's player has pressed Start, that it lets them in)
     int said = told ? 1 : 0;
     if (const std::string line = LagLine(); !line.empty()) {
-        status(line.c_str(), said * 14, {220, 255}, true);
+        status(line.c_str(), said * 14, OverlayOpacity(), true);
         said++;
     }
     // (hosting from the in-game menu, the game the player's own meanwhile: the match's code; or why it stopped)
@@ -2157,7 +2164,8 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
         };
         auto one = [&](const std::string &text, recomp::text::Color colour) {
             const float width = widthOf(text);
-            canvas.Fill(7, y - 2, width + 6, step, {20, 22, 30, 200});
+            canvas.Fill(7, y - 2, width + 6, step, {20, 22, 30, onlineOpacity.panel});
+            colour.a = onlineOpacity.ink;
             if (small) {
                 canvas.SmallText(10, y, 1, colour, text.c_str());
             } else {
@@ -2229,7 +2237,7 @@ void Port::Overlays(uint32_t *px, int W, int H, std::vector<SDL_Rect> *panels, b
     // (online: the menu (Port::OpenOnlineMenu), in the middle, over the game, which goes on; the port's own, not the
     // readout, which the game's sources set every frame. Esc's question when there is no match to choose for (watching,
     // --net-arcade's wait: whether to stop hosting, the game stopped meanwhile)
-    if (net && menu.OnlineOpen() && notices) {
+    if (net && menu.OnlineOpen() && notices && menu.Compact()) { // (the window look: over it, frontend_sdl.cpp)
         menu.Draw(px, W, H);
         if (panels) {
             panels->push_back({0, 0, W, H});
@@ -2325,7 +2333,7 @@ void Port::Framed(std::vector<uint32_t> &pixels, Zoomed &zoomed) {
     // every sixtieth of a second on a handheld's processor too)
     std::vector<uint32_t> &fight = framedFight;
     fight.assign(machine->Unpanelled(), machine->Unpanelled() + static_cast<size_t>(across) * kLines);
-    port::DrawHud(fight.data(), across, kLines, nullptr, port::kHudBoxes);
+    port::DrawHud(fight.data(), across, kLines, nullptr, port::kHudBoxes, &OverlayOpacity());
     pixels.resize(static_cast<size_t>(outWidth) * outHeight);
     std::vector<int> &columnOf = framedColumnOf;
     columnOf.resize(static_cast<size_t>(outWidth));
@@ -2463,7 +2471,7 @@ bool Port::Windowed(std::vector<uint32_t> &pixels, Zoomed &zoomed, bool readouts
         // sources draw over the fight (zoomed with it: hit boxes, a mode's ball); below, of the one with the readout,
         // only the panel's pixels and the readout's panels, the rest clear
         unpanelled.assign(machine->Unpanelled(), machine->Unpanelled() + across * Video::kHeight);
-        DrawHud(unpanelled.data(), across, Video::kHeight, nullptr, port::kHudBoxes);
+        DrawHud(unpanelled.data(), across, Video::kHeight, nullptr, port::kHudBoxes, &OverlayOpacity());
         above = unpanelled.data();
         const uint8_t *panel = machine->PanelPixels();
         std::vector<uint8_t> kept(pixels.size(), 0);
@@ -4262,7 +4270,7 @@ void Port::OpenOnlineMenu() {
     for (const char *key : {"online_stats", "online_ping", "online_link_rtt", "online_delay", "online_wait_input"}) {
         if (const Feature *feature = FindFeature(key)) row(*feature, "Network stats", OnlineRow::Own, 0);
     }
-    // (online_hud_opacity, online_hide_names, online_hide_streak, online_chat_size: the launcher's Online page alone)
+    // (online_hide_names, online_hide_streak, online_chat_size: the launcher's Online page alone)
     // The rules the host selected before the match, shown only where they are in play: a rule that is off, or one that only
     // matters inside another that is off, is nothing to see (and nothing either player can change here)
     const bool tagOn = FindFeature(tag::kFeature) && FeatureSetting(tag::kFeature) != 0;
@@ -5015,10 +5023,10 @@ std::string LauncherFeatureList() {
     // recomp-common settings.h's kFeatureLauncher. The board's own settings are its own card on the game's page, and
     // Keyboard only is on the Controllers page: launcher/src/description.cpp)
     static const char *const kInLauncher[] = {
-        "window_size", "display_picture", "display_vsync",                             // the window and how it is drawn
+        "window_size", "display_picture", "display_vsync", "overlay_opacity",                //  the window and how it is drawn
         "crt_output", "crt_display",                                                 // the arcade monitor's mode
         "online_first_to", "online_unlisted", "online_host_delay", "online_people",   // set before hosting
-        "online_hide_names", "online_hide_streak", "online_chat_size", "online_hud_opacity", // how a match shows (port/menu.cpp: launcher only)
+        "online_hide_names", "online_hide_streak", "online_chat_size", // how a match shows (port/menu.cpp: launcher only)
         "online_ping", "online_stats", "online_link_rtt", "online_delay", "online_wait_input",  // the match's readouts (and its own menu)
         // (set once: the in-game menu leaves them to the launcher, port/menu.cpp's InGameMenu)
         "socd", "slowdown", "hidden_characters", "skip_intro", "export_svg", "video_size", "video_replay", "scene_clip_length",

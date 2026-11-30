@@ -53,7 +53,7 @@ namespace {
     int MenuRank(const char *name) {
         static const char *const kOrder[] = {
             "free_play", "run_ahead", "rewind", "practice_point", "rapid_fire",                                   // Game
-            "display_shader", "display_shape", "display_scaling", "custom_colours", "other_stages", "widescreen_walls", "input_lag", // Display
+            "display_shader", "display_shape", "display_scaling", "overlay_opacity", "custom_colours", "other_stages", "widescreen_walls", "input_lag", // Display
             "custom_soundtrack", "sound_filter",                                                                  // Sound
             "hit_boxes", "frame_data", "frame_meter", "input_display", "damage_readout", "health_refill", "gauge_refill",
             "restart_at", "frame_log",                                                                            // Training
@@ -99,7 +99,7 @@ void Menu::OpenOnline(Online online) {
     config.tabsName = recomp::sdl::kTabsName;
     config.backName = recomp::sdl::kBackName;
     m_onlineMenu = recomp::Menu();
-    m_onlineMenu.SetCompact(true); // (drawn on the game's own picture, at the board's size)
+    m_onlineMenu.SetCompact(m_menu.Compact()); // (the CRT look on a CRT or where chosen: drawn on the game's own picture then)
     m_onlineMenu.Configure(std::move(config));
     m_onlineMenu.Open();
     m_online = true;

@@ -4,6 +4,33 @@
 
 - **The Punisher** gains an optional 16:9 view under **Display → Widescreen**. Players can move into the extra
   space on both sides, and the barrel bonus sight can aim all the way to either edge.
+## 2.0.0
+
+**CPS-2 Recomp 2.0: out of beta, with a new launcher and a new in-game menu.** The launcher opens at once and shows
+your games as a grid of pictures (each game's last screen), with drawers above it for updates, for searching,
+filtering by series and sorting (by name or by when you last played, either way), and for finding your ROM sets and
+your files; only what matters before a game starts is left on its other tabs. The in-game menu is in tabs, the same
+in every game, with only what you change while playing, and a CRT look that is sharp on a 15 kHz screen; the online
+match's menu is tabbed too. One Overlay opacity setting fades everything the game draws over the picture, online
+and in the modes. A CRT needs one setting and nothing installed on Windows. Online, the modes start at once, the
+other player picks their own Ball battle fighter, chat lines wrap and can be recalled, and fighters no longer go
+missing in the Street Fighter II games' Ball battle and modes. The collection has an icon. Both players of an online
+match need this version.
+
+**Known issue:** in Vampire Savior 2 and Vampire Hunter 2, widescreen shows a blank strip at one end of Cyberbots'
+space stage (#436), the last of the ten other games' stages it showed on. Their own stages, and every other game,
+are not affected.
+
+- **The launcher's Library**: above the games, drawers that stay closed until opened: **Update** (the version, Check
+  now and Update; it opens by itself when a new version is out), **Filter & Sort** (search by name or series; a pill
+  for each series and Other for the rest; Only installed games; sort by Series, Name or Last played, pressed again for
+  the other way, a caret showing which) and **Tools** (Find your games, Your files, the scene diorama). With no game
+  set up yet, Find your games is where the games would be. The Discord and GitHub links are in the top bar.
+- **The launcher opens at once**: the ROM sets are checked behind it, a few at once ("Loading games…" meanwhile):
+  about 1.7 s with every game, from 5.5.
+- **Language** is at the top of the launcher's Settings tab. The game page's Move up and Move down are gone from the
+  Tabs layout (the Library's sorts do it).
+- **Save state slot**: its < and > are buttons, the slot before and the next.
 - **The Ball battle's Widescreen** is its own (on in the Enhanced preset): it widens the court while the Ball battle
   lasts, and the game's own Widescreen (the Display tab's) is as it was afterwards. Online the host chooses it for both.
 - **A leaner in-game menu**: each tab keeps what a player changes while playing, the most changed first (Game: free
@@ -16,9 +43,14 @@
   and Reset already turn a session on and off).
 - **Bests** (Survival, Ring out) can't be set in the menu: only beating them changes them.
 - **The online match's menu is the tabbed menu too**: the same top row (Back, Mute, Leave the match, Resume) and a tab for
-  the match and each of its pages (a mode's own, Network stats), in the CRT look over the game.
-- **Hide names, Hide win streak, Chat text and Online HUD opacity** are set on the launcher's Online page only: no longer
-  in the in-game menus.
+  the match and each of its pages (a mode's own, Network stats), in a window over the game like the in-game menu's (the CRT look only on a
+  CRT, or when it's chosen).
+- **Hide names, Hide win streak and Chat text** are set on the launcher's Online page only: no longer in the in-game
+  menus.
+- **Overlay opacity** (was Online HUD opacity) is on the Display tab and the launcher's Display settings, and fades
+  everything the port draws over the picture, not just the online names and readings: the training readouts and boxes,
+  the modes' counters and labels, and the notices. The game's own graphics and the menu stay as they are. Your old
+  choice carries over.
 - **The icon** is the two boards alone, no 2 on them (the collection has CPS-1 games as well).
 - **Online Ball battle, from playtesting.** The other player has the Ball battle's page (and the tag team battle's) in
   the Online menu before the host starts it, so they can choose their own fighter first; before, it came only once the

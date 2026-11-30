@@ -428,7 +428,8 @@ private:
     // The Library tab's filters (kept while the launcher is open): the text searched for and the series chosen
     char library_search_[96] = {};
     // The Library's drawers: closed when the launcher opens; Update opens by itself once, when a new version is found
-    bool update_open_ = false, update_opened_ = false, filter_open_ = false;
+    bool update_open_ = false, update_opened_ = false, filter_open_ = false, tools_open_ = false;
+    bool has_tools() const;
     float library_links_width() const;
     void library_sort(std::vector<size_t>& games);
     std::string library_sort_by() const;  // ("" the collection's order, "name", "played")
