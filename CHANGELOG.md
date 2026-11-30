@@ -15,7 +15,6 @@ other player picks their own Ball battle fighter, chat lines wrap and can be rec
 missing in the Street Fighter II games' Ball battle and modes. The collection has an icon. Both players of an online
 match need this version.
 
-
 **Known issue:** in Vampire Savior 2 and Vampire Hunter 2, widescreen shows a blank strip at one end of Cyberbots'
 space stage (#436), the last of the ten other games' stages it showed on. Their own stages, and every other game,
 are not affected.
